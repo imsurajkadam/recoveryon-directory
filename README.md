@@ -74,3 +74,4 @@ Restore a completed batch from its rollback file with:
 npm run db:restore-provider-images -- --input=work/image-migrations/<rollback-file>.json
 npm run db:restore-provider-images -- --input=work/image-migrations/<rollback-file>.json --apply
 ```
+
