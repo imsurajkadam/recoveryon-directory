@@ -17,6 +17,7 @@ export async function GET() {
     { loc: absoluteUrl("/sitemaps/guides.xml"), lastmod: guidesUpdatedOn },
     { loc: absoluteUrl("/sitemaps/locations.xml"), lastmod: dataUpdatedOn },
     { loc: absoluteUrl("/sitemaps/cities.xml"), lastmod: dataUpdatedOn },
+    { loc: absoluteUrl("/sitemaps/providers-verified.xml"), lastmod: dataUpdatedOn },
     { loc: absoluteUrl("/sitemaps/providers.xml"), lastmod: dataUpdatedOn },
   ]);
 }

@@ -11,10 +11,12 @@ import { FaqSection } from "@/components/faq-section";
 import { Pagination } from "@/components/pagination";
 import { ProviderCard } from "@/components/provider-card";
 import { buildFaqPageJsonLd, type FaqEntry } from "@/lib/faq-schema";
-import { CITY_CARE_MIN_LISTINGS, careSearchFilter, careTypeBySlug, cityCarePath, cityCareTypes, cityAliasSlug, cityPath, citySlug, isIndexedCityCarePage, stateBySlug } from "@/lib/city-pages";
+import { CITY_CARE_MIN_LISTINGS, careSearchFilter, careTypeBySlug, careTypeFactsKey, cityCarePath, cityCareTypes, cityAliasSlug, cityPath, citySlug, isIndexedCityCarePage, stateBySlug } from "@/lib/city-pages";
 import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
 import { getStateCities, providerPath, searchProviders } from "@/lib/providers";
 import { absoluteUrl } from "@/lib/site";
+import { RelatedGuides } from "@/components/related-guides";
+import { guidesForCityCare } from "@/lib/directory-links";
 
 export const revalidate = 3600;
 
@@ -39,7 +41,7 @@ export async function generateMetadata({ params }: { params: Promise<{ state: st
     title: { absolute: fitSeoTitle(`${total.toLocaleString("en-US")} ${type.label} in ${city}, ${state.code}`) },
     description: fitSeoDescription(`Compare ${total.toLocaleString("en-US")} ${type.label.toLowerCase()} in ${city}, ${state.name}. See insurance, services, and contact details, with TreatmentLane Verified listings shown first.`),
     alternates: { canonical: cityCarePath(state, city, type.slug) },
-    robots: { index: isIndexedCityCarePage(state.code, city, type.slug), follow: true },
+    robots: { index: isIndexedCityCarePage(state.code, city, type.slug, total), follow: true },
   };
 }
 
@@ -58,7 +60,9 @@ export default async function CityCarePage({ params, searchParams }: { params: P
   const filter = careSearchFilter(type);
   const otherTypes = cityCareTypes.filter((item) => item.slug !== type.slug);
   const nearby = cities.filter((item) => item.city !== city && item.count >= 10).slice(0, 10);
-  const [result, medicaid, verified, ...otherTotals] = await Promise.all([
+  const [guides, medicare, result, medicaid, verified, ...otherTotals] = await Promise.all([
+    guidesForCityCare(type).catch(() => []),
+    searchProviders({ state: state.code, city, ...filter, insurance: "Medicare", pageSize: 1 }),
     searchProviders({ state: state.code, city, ...filter, page }),
     searchProviders({ state: state.code, city, ...filter, insurance: "Medicaid", pageSize: 1 }),
     searchProviders({ state: state.code, city, ...filter, verified: true, pageSize: 1 }),
@@ -70,12 +74,15 @@ export default async function CityCarePage({ params, searchParams }: { params: P
   const path = cityCarePath(state, city, type.slug);
   const total = result.total;
   const noun = total === 1 ? type.singular : `${type.singular}s`;
-  const factsKey = ({ detox: "medical-detox", "sober-living": "sober-living", iop: "outpatient-programs" } as Record<string, string>)[type.slug];
+  const factsKey = careTypeFactsKey[type.slug];
   const facts = factsKey ? careFacts[factsKey] : undefined;
-  const ladder = type.slug === "iop" ? [3] : facts?.ladder || [];
+  const ladder = type.slug === "iop" ? [3] : type.slug === "php" ? [2] : facts?.ladder || [];
+  const share = (count: number) => (total > 0 ? Math.round((count / total) * 100) : 0);
 
   const faqs: FaqEntry[] = [
     { question: `How many ${type.short} options are in ${city}, ${state.code}?`, answer: `TreatmentLane lists ${total.toLocaleString("en-US")} ${noun} in ${city}, ${state.name}${medicaid.total > 0 ? `, and ${medicaid.total.toLocaleString("en-US")} of them report accepting Medicaid` : ""}. Confirm services, availability, and cost directly with each provider.` },
+    ...(medicare.total > 0 ? [{ question: `Do any ${type.short} options in ${city} accept Medicare?`, answer: `${medicare.total.toLocaleString("en-US")} of the ${total.toLocaleString("en-US")} ${type.short} listings in ${city} (${share(medicare.total)}%) report accepting Medicare. Medicare coverage depends on the setting and medical necessity, so confirm with the provider and your plan.` }] : []),
+    { question: `How much does ${type.short} cost in ${city}?`, answer: `Costs for ${type.short} in ${city} depend on the program, how long you stay, and your insurance. Most people pay less with in-network coverage, Medicaid, or Medicare. Ask each provider for a written estimate of your out-of-pocket cost before you start, and compare at least two options.` },
     ...type.questions,
   ];
   const itemListJsonLd = result.providers.length ? {
@@ -121,6 +128,7 @@ export default async function CityCarePage({ params, searchParams }: { params: P
     <section className="section section-tint" id="about"><div className="shell content-shell prose">
       <h2>About {type.short} in {city}</h2>
       <p>{type.intro}</p>
+      <p>{city} has {total.toLocaleString("en-US")} {noun} listed on TreatmentLane.{medicaid.total > 0 ? ` ${medicaid.total.toLocaleString("en-US")} (${share(medicaid.total)}%) report accepting Medicaid` : ""}{medicaid.total > 0 && medicare.total > 0 ? ` and ${medicare.total.toLocaleString("en-US")} (${share(medicare.total)}%) report accepting Medicare.` : medicaid.total > 0 ? "." : medicare.total > 0 ? ` ${medicare.total.toLocaleString("en-US")} (${share(medicare.total)}%) report accepting Medicare.` : ""}{verified.total > 0 ? ` ${verified.total.toLocaleString("en-US")} ${verified.total === 1 ? "listing is" : "listings are"} TreatmentLane Verified and shown first.` : ""}</p>
       <p>When you compare {type.short} options in {city}, ask about licensing or certification, staffing, insurance and total cost, and what happens after discharge. Verified listings were claimed by the provider, who confirmed their contact details directly with TreatmentLane.</p>
     </div></section>
 
@@ -145,6 +153,10 @@ export default async function CityCarePage({ params, searchParams }: { params: P
         <div className="provider-location-grid">
           {nearbyLinks.map((entry) => <Link className="provider-location-link" href={cityCarePath(state, entry.city, type.slug)} key={entry.city} prefetch={false}><ArrowRight size={18} /><span><strong>{type.label} in {entry.city}</strong><small>{entry.count.toLocaleString("en-US")} listings</small></span></Link>)}
         </div></> : null}
+    </div></section> : null}
+
+    {guides.length ? <section className="section section-snug"><div className="shell content-shell">
+      <RelatedGuides guides={guides} title={`Guides about ${type.short}`} id="care-guides" />
     </div></section> : null}
 
     <FaqSection faqs={faqs} />

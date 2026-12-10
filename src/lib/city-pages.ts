@@ -53,6 +53,33 @@ export const cityCareTypes: CityCareType[] = [
       { question: "Does insurance cover detox?", answer: "Medical detox is generally covered by private insurance, Medicaid, and Medicare when it is medically necessary. Ask the center whether it is in network with your plan and what your share of the cost will be." },
     ],
   },
+  {
+    slug: "php",
+    label: "Partial Hospitalization Programs (PHP)",
+    short: "PHP",
+    singular: "partial hospitalization program",
+    levels: ["Partial hospitalization / day treatment"],
+    intro: "Partial hospitalization programs (PHPs), also called day treatment, provide most of a day of structured care, usually five or more days a week, while you sleep at home. They suit people who need close support but do not need to stay overnight.",
+    questions: [
+      { question: "What is a partial hospitalization program?", answer: "A PHP is the most intensive form of outpatient care. Programs often run about 20 or more hours a week and combine group and individual therapy, psychiatric care, medication management, and relapse-prevention planning." },
+      { question: "Is PHP covered by insurance?", answer: "Many private plans, Medicaid, and Medicare cover partial hospitalization when it is medically necessary, often with prior authorization. Confirm benefits, network status, and your share of the cost with your insurer and the program." },
+      { question: "Who is a PHP a good fit for?", answer: "PHP often fits people stepping down from residential or hospital care, or people whose symptoms are not improving in a lower level of care but who have a safe, stable place to live." },
+    ],
+  },
+  {
+    slug: "residential",
+    label: "Residential Treatment Centers",
+    short: "residential treatment",
+    singular: "residential treatment center",
+    levels: ["Residential treatment", "Residential"],
+    intro: "Residential treatment centers provide live-in care with staff on site around the clock. Days are structured with therapy, groups, and activities, which gives people a stable, substance-free setting while they build recovery skills.",
+    questions: [
+      { question: "What happens in residential treatment?", answer: "Residential programs combine individual and group therapy, education, and support for daily routines in a live-in setting. Many also treat mental health conditions alongside substance use and plan the next level of care before discharge." },
+      { question: "How long does residential treatment last?", answer: "Many programs run about 30 to 90 days, and some are shorter or longer. Length usually depends on clinical need, progress, and what insurance approves." },
+      { question: "Does insurance cover residential treatment?", answer: "Private insurance, Medicaid, and Medicare may cover residential treatment when it is medically necessary, though coverage rules and prior authorization vary widely. Ask the program to verify your benefits before admission." },
+    ],
+  },
+
 ];
 
 // Wave 1: city x care pages that are indexed and listed in the sitemap.
@@ -73,6 +100,10 @@ export const indexedCityCarePages: { state: string; city: string; care: string }
   ["FL", "Miami", "detox"], ["PA", "Philadelphia", "detox"], ["WA", "Seattle", "detox"],
   ["IL", "Chicago", "detox"], ["IN", "Indianapolis", "iop"], ["WA", "Seattle", "iop"],
 ].map(([state, city, care]) => ({ state, city, care }));
+
+// City x care pages outside the hand-picked wave are indexed once they have at least this many
+// listings, so every substantial city and care-type page can rank (Dec 2026 growth plan).
+export const CITY_CARE_INDEX_MIN_LISTINGS = 10;
 
 // City pages are indexed when the city has at least this many listings.
 export const CITY_INDEX_MIN_LISTINGS = 25;
@@ -115,8 +146,40 @@ export function cityCarePath(state: State, city: string, careSlug: string) {
   return `${cityPath(state, city)}/${careSlug}`;
 }
 
-export function isIndexedCityCarePage(stateCode: string, city: string, careSlug: string) {
-  return indexedCityCarePages.some((page) => page.state === stateCode && page.city === city && page.care === careSlug);
+export function isIndexedCityCarePage(stateCode: string, city: string, careSlug: string, total = 0) {
+  return total >= CITY_CARE_INDEX_MIN_LISTINGS || indexedCityCarePages.some((page) => page.state === stateCode && page.city === city && page.care === careSlug);
+}
+
+/** The care pillar page (under /care) that matches a city care type, for linking and guide lookups. */
+export const careTypePillar: Record<string, string> = {
+  "sober-living": "/care/sober-living",
+  iop: "/care/outpatient-programs",
+  php: "/care/outpatient-programs",
+  detox: "/care/medical-detox",
+  residential: "/care/treatment-centers",
+};
+
+/** careFacts key for each city care type. */
+export const careTypeFactsKey: Record<string, string> = {
+  "sober-living": "sober-living",
+  iop: "outpatient-programs",
+  php: "outpatient-programs",
+  detox: "medical-detox",
+  residential: "treatment-centers",
+};
+
+/** Best city care type for a piece of text (a guide slug or title), or undefined when none fits. */
+export function careTypeForText(text: string): CityCareType | undefined {
+  const value = text.toLowerCase();
+  const rules: [RegExp, string][] = [
+    [/sober[- ]living|sober[- ]house|recovery[- ]residence|halfway/, "sober-living"],
+    [/\bphp\b|partial[- ]hospitalization|day[- ]treatment/, "php"],
+    [/\biop\b|intensive[- ]outpatient/, "iop"],
+    [/detox|withdrawal|delirium[- ]tremens/, "detox"],
+    [/residential|inpatient|30[- ]day|60[- ]day|90[- ]day/, "residential"],
+  ];
+  const match = rules.find(([pattern]) => pattern.test(value));
+  return match ? careTypeBySlug(match[1]) : undefined;
 }
 
 export function careSearchFilter(type: CityCareType) {

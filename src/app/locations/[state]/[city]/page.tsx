@@ -15,6 +15,8 @@ import { CITY_CARE_MIN_LISTINGS, CITY_INDEX_MIN_LISTINGS, careSearchFilter, city
 import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
 import { getStateCities, providerPath, searchProviders } from "@/lib/providers";
 import { absoluteUrl } from "@/lib/site";
+import { RelatedGuides } from "@/components/related-guides";
+import { guidesForPlace } from "@/lib/directory-links";
 
 export const revalidate = 3600;
 
@@ -51,7 +53,8 @@ export default async function CityPage({ params, searchParams }: { params: Promi
   const { state, city, cities } = resolved;
   const query = await searchParams;
   const page = Math.max(Number.parseInt(query.page || "1", 10) || 1, 1);
-  const [result, medicaid, ...careTotals] = await Promise.all([
+  const [guides, result, medicaid, ...careTotals] = await Promise.all([
+    guidesForPlace(state.name).catch(() => []),
     searchProviders({ state: state.code, city, page }),
     searchProviders({ state: state.code, city, insurance: "Medicaid", pageSize: 1 }),
     ...cityCareTypes.map((type) => searchProviders({ state: state.code, city, ...careSearchFilter(type), pageSize: 1 })),
@@ -112,6 +115,10 @@ export default async function CityPage({ params, searchParams }: { params: Promi
       <div className="provider-location-grid">
         {nearbyCities.map((item) => <Link className="provider-location-link" href={cityPath(state, item.city)} key={item.city} prefetch={false}><MapPin size={18} /><span><strong>{item.city}</strong><small>{item.count.toLocaleString("en-US")} listings</small></span></Link>)}
       </div>
+    </div></section> : null}
+
+    {guides.length ? <section className="section section-snug"><div className="shell content-shell">
+      <RelatedGuides guides={guides} title={`Guides for finding treatment in ${city}`} id="city-guides" />
     </div></section> : null}
 
     <FaqSection faqs={faqs} />
