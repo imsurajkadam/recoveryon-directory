@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { revalidateGuideSurfaces, saveArticlePackage, validateArticlePackage } from "@/lib/article-store";
 import { pipelineChat, usingClaude } from "@/lib/article-pipeline/llm";
 import { ClaudeError } from "@/lib/article-pipeline/anthropic";
+import { createArticleIllustration } from "@/lib/article-pipeline/illustration";
 import { parseJsonReply } from "@/lib/article-pipeline/reply";
 import { checkerMessages, interlinkMessages, researchMessages, VOICES, writerMessages } from "@/lib/article-pipeline/prompts";
 import { ARTICLE_TOPICS, type ArticleTopic } from "@/lib/article-pipeline/topics";
@@ -19,7 +20,8 @@ import { getListingContext } from "@/lib/listing-context";
 //   research -> write -> check -> publish -> link -> done
 // "link" adds a contextual link to the new article from up to 3 related older articles, then pings IndexNow.
 // Jobs live in content_pipeline_jobs; each day gets a random target (IST) of 5-10 articles.
-// Every AI step runs on Claude only. Articles are published without AI-generated images.
+// Every AI step runs on Claude only, including the hero illustration (Claude draws it as SVG).
+// When the day's articles are done, idle calls give one older article without an image its illustration.
 
 type Stage = "research" | "write" | "check" | "publish" | "link" | "done" | "failed";
 type JobData = {
@@ -237,7 +239,15 @@ async function runPublish(job: Job) {
   const topic = topicFor(job);
   const data = job.data;
   const article = { ...(data.article || {}) };
-  // No image provider is used (Claude does not generate images), so image blocks are dropped.
+  // Hero illustration drawn by Claude (SVG rendered to WebP). Publishing goes ahead without it if it fails.
+  const illustration = await createArticleIllustration({
+    slug: topic.slug,
+    title: String(article.title || topic.keyword),
+    summary: String(article.excerpt || ""),
+    keyword: topic.keyword,
+  });
+  addCost(data, illustration.cost);
+  // Inline image blocks are not used; only the hero illustration.
   const blocks = (Array.isArray(article.article_blocks) ? article.article_blocks as Record<string, unknown>[] : []).filter((block) => block.type !== "image");
   const clip = (value: unknown, max: number) => String(value || "").slice(0, max).trim();
   // Cuts at a word boundary and keeps a closing question mark when the full title had one.
@@ -264,6 +274,7 @@ async function runPublish(job: Job) {
     claim_source_map: [],
     internal_links: [topic.pillar],
     image_alt: clip(article.image_alt || `Illustration for ${topic.keyword}`, 300),
+    hero_image_url: illustration.url || undefined,
     status: "published" as const,
   };
   const parsed = validateArticlePackage(pkg);
@@ -349,6 +360,38 @@ async function runLink(job: Job) {
   return "done" as Stage;
 }
 
+/**
+ * Gives one published article that has no image a Claude-drawn hero illustration.
+ * Each article is tried at most once a day, so a failing one does not block the rest.
+ */
+async function backfillOneIllustration() {
+  const sql = getDatabase();
+  if (!sql || !usingClaude()) return null;
+  const [row] = await sql`update content_articles
+    set payload = payload || jsonb_build_object('hero_attempted_at', now()::text)
+    where id = (
+      select id from content_articles
+      where status = 'published' and thumbnail_base64 is null
+        and coalesce(payload->>'hero_image_url', '') = ''
+        and (payload->>'hero_attempted_at' is null or (payload->>'hero_attempted_at')::timestamptz < now() - interval '1 day')
+      order by published_at desc nulls last
+      limit 1 for update skip locked)
+    returning id, slug, title, excerpt, primary_keyword`;
+  if (!row) return null;
+  const illustration = await createArticleIllustration({
+    slug: String(row.slug),
+    title: String(row.title),
+    summary: String(row.excerpt || ""),
+    keyword: String(row.primary_keyword || ""),
+  }, { timeoutMs: 240_000 });
+  if (!illustration.url) return `illustration failed: ${row.slug}`;
+  await sql`update content_articles
+    set payload = payload || jsonb_build_object('hero_image_url', ${illustration.url}::text), updated_at = now()
+    where id = ${row.id}`;
+  revalidateGuideSurfaces(String(row.slug));
+  return `illustrated: ${row.slug}`;
+}
+
 const RUNNERS: Record<"research" | "write" | "check" | "publish" | "link", (job: Job) => Promise<Stage>> = {
   research: runResearch,
   write: runWrite,
@@ -376,7 +419,10 @@ export async function runPipelineStep(): Promise<{ action: string; more: boolean
   const [today] = await sql`select target, published from content_pipeline_days where day = ${day}`;
   if (today && today.published >= today.target) {
     const [active] = await sql`select count(*)::int as n from content_pipeline_jobs where stage in ('research', 'write', 'check', 'publish', 'link')`;
-    if (active.n === 0) return { action: "daily-target-reached", more: false };
+    if (active.n === 0) {
+      const backfill = await backfillOneIllustration().catch((error) => `illustration error: ${error instanceof Error ? error.message : error}`);
+      return { action: "daily-target-reached", more: false, ...(backfill ? { detail: backfill } : {}) };
+    }
   }
   if (!usingClaude()) return { action: "claude-not-configured", more: false };
   const target = 5 + Math.floor(Math.random() * 6);
@@ -403,7 +449,8 @@ export async function runPipelineStep(): Promise<{ action: string; more: boolean
     const topic = ARTICLE_TOPICS.find((item) => !taken.has(item.slug));
     if (!topic) {
       if (counter.published === 0) await notifyArticlePipeline("topic list used up", [{ label: "What to do", value: "All topics in src/lib/article-pipeline/topics.ts are published or failed. Add new topics to keep publishing." }]).catch(() => undefined);
-      return { action: "topics-used-up", more: false };
+      const backfill = await backfillOneIllustration().catch(() => null);
+      return { action: "topics-used-up", more: false, ...(backfill ? { detail: backfill } : {}) };
     }
     [row] = await sql`insert into content_pipeline_jobs (topic_id, slug, stage, started_on, locked_until)
       values (${topic.id}, ${topic.slug}, 'research', ${day}, now() + interval '6 minutes')
