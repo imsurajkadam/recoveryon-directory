@@ -1,6 +1,3 @@
-// Target path in repo: src/app/research/medicaid-treatment-access/page.tsx
-// Prepared 2026-12-10 as a change-set file. NOT yet pushed: the repo clone
-// failed an execution-risk check, so no PR was opened (see build note).
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
