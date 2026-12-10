@@ -1,9 +1,10 @@
 import "server-only";
 
 import { CLAUDE_MODEL, claudeChat, claudeConfigured, ClaudeError } from "@/lib/article-pipeline/anthropic";
-import { MODELS, openRouterChat, type ChatResult } from "@/lib/article-pipeline/openrouter";
+import type { ChatResult } from "@/lib/article-pipeline/reply";
 
-// Picks the provider for each text stage. Claude while its credits last; DeepSeek on OpenRouter otherwise.
+// Every text stage (research, write, check, link) runs on Claude through the Anthropic API.
+// There is no fallback provider: if Claude is unavailable the step waits and retries later.
 
 type Stage = "research" | "write" | "check" | "link";
 type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -15,32 +16,28 @@ const CLAUDE_LIMITS: Record<Stage, { maxTokens: number; webSearch?: number }> = 
   link: { maxTokens: 2500 },
 };
 
-// Set once Claude says the key or credits are no longer usable, so the rest of this run skips it.
+// Set once Claude says the key or credits are no longer usable, so the rest of this run stops early.
 let claudeDown = false;
 
-/** True while articles are being written by Claude (used for the daily pace). */
+/** True while Claude can be called (key configured and not refused during this run). */
 export function usingClaude() {
   return claudeConfigured() && !claudeDown;
 }
 
+/** The second argument is kept for call-site compatibility; only Claude's own limits are used. */
 export async function pipelineChat(
   stage: Stage,
   messages: Message[],
-  openRouterOptions: Record<string, unknown>,
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _options?: Record<string, unknown>,
 ): Promise<ChatResult & { model: string }> {
-  if (usingClaude()) {
-    try {
-      const reply = await claudeChat({ messages, ...CLAUDE_LIMITS[stage] });
-      if (reply.content.trim()) return { ...reply, model: CLAUDE_MODEL };
-      console.error("Claude returned an empty reply; falling back to OpenRouter", stage);
-    } catch (error) {
-      // A timeout means the step already used most of its time budget: let the stage retry later.
-      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) throw error;
-      if (error instanceof ClaudeError && error.unavailable) claudeDown = true;
-      console.error("Claude failed; falling back to OpenRouter", stage, error instanceof Error ? error.message : error);
-    }
+  if (!usingClaude()) throw new ClaudeError("Claude is not available (ANTHROPIC_API_KEY missing or refused)", 0, true);
+  try {
+    const reply = await claudeChat({ messages, ...CLAUDE_LIMITS[stage] });
+    if (!reply.content.trim()) throw new Error(`Claude returned an empty reply (${stage})`);
+    return { ...reply, model: CLAUDE_MODEL };
+  } catch (error) {
+    if (error instanceof ClaudeError && error.unavailable) claudeDown = true;
+    throw error;
   }
-  const model = MODELS[stage === "write" || stage === "link" ? "writer" : stage === "check" ? "checker" : "research"];
-  const reply = await openRouterChat({ model, messages, ...openRouterOptions });
-  return { ...reply, model };
 }

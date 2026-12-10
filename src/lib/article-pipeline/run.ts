@@ -3,8 +3,9 @@ import "server-only";
 import { revalidatePath } from "next/cache";
 import { revalidateGuideSurfaces, saveArticlePackage, validateArticlePackage } from "@/lib/article-store";
 import { pipelineChat, usingClaude } from "@/lib/article-pipeline/llm";
-import { MODELS, openAiImage, openRouterChat, parseJsonReply } from "@/lib/article-pipeline/openrouter";
-import { checkerMessages, imagePrompt, interlinkMessages, researchMessages, VOICES, writerMessages } from "@/lib/article-pipeline/prompts";
+import { ClaudeError } from "@/lib/article-pipeline/anthropic";
+import { parseJsonReply } from "@/lib/article-pipeline/reply";
+import { checkerMessages, interlinkMessages, researchMessages, VOICES, writerMessages } from "@/lib/article-pipeline/prompts";
 import { ARTICLE_TOPICS, type ArticleTopic } from "@/lib/article-pipeline/topics";
 import { careCategories, guides } from "@/lib/content";
 import { pingIndexNow } from "@/lib/indexnow";
@@ -13,13 +14,12 @@ import { clearLinkableGuidesCache, getLinkableGuides, rankRelated, STATIC_LINK_T
 import { getDatabase } from "@/lib/db";
 import { notifyArticlePipeline } from "@/lib/form-notifications";
 import { getListingContext } from "@/lib/listing-context";
-import { uploadArticleWebp } from "@/lib/r2";
 
 // The article pipeline runs one stage per call so every call fits in a serverless time limit:
 //   research -> write -> check -> publish -> link -> done
 // "link" adds a contextual link to the new article from up to 3 related older articles, then pings IndexNow.
-// Jobs live in content_pipeline_jobs; each day gets a random target (IST): 5-10 articles while
-// Claude credits are in use, 1-2 once the pipeline is back on DeepSeek (OpenRouter).
+// Jobs live in content_pipeline_jobs; each day gets a random target (IST) of 5-10 articles.
+// Every AI step runs on Claude only. Articles are published without AI-generated images.
 
 type Stage = "research" | "write" | "check" | "publish" | "link" | "done" | "failed";
 type JobData = {
@@ -37,6 +37,7 @@ type JobData = {
   internal_links?: { total: number; guides: number; removed: string[] };
   linked_from?: string[];
   link_error?: string;
+  claude_down_notified?: string;
 };
 type Job = { id: string; topic_id: string; slug: string; stage: Stage; attempts: number; revisions: number; data: JobData };
 
@@ -232,45 +233,12 @@ async function runCheck(job: Job) {
   throw Object.assign(new Error(`Fact check rejected the article twice: ${issues.join(" | ").slice(0, 600)}`), { final: true });
 }
 
-async function generateImage(description: string) {
-  const prompt = imagePrompt(description);
-  const viaOpenAi = await openAiImage(prompt).catch(() => null);
-  if (viaOpenAi) return { base64: viaOpenAi, cost: 0.006 };
-  const reply = await openRouterChat({
-    model: MODELS.image,
-    messages: [{ role: "user", content: prompt }],
-    modalities: ["image", "text"],
-    image_config: { aspect_ratio: "3:2" },
-  }, 120_000);
-  const dataUrl = reply.images[0];
-  return { base64: dataUrl ? dataUrl.replace(/^data:image\/[a-z+]+;base64,/, "") : null, cost: reply.usage?.cost };
-}
-
 async function runPublish(job: Job) {
   const topic = topicFor(job);
   const data = job.data;
   const article = { ...(data.article || {}) };
-  const prompts = (article.image_prompts || {}) as { hero?: string; inline?: string };
-  const stamp = Date.now().toString(36);
-
-  let heroUrl: string | null = null;
-  let inlineUrl: string | null = null;
-  for (const [kind, description] of [["hero", prompts.hero || topic.keyword], ["inline", prompts.inline]] as const) {
-    if (!description) continue;
-    try {
-      const image = await generateImage(description);
-      addCost(data, image.cost);
-      const url = image.base64 ? await uploadArticleWebp(`${topic.slug}/${stamp}-${kind}`, image.base64) : null;
-      if (kind === "hero") heroUrl = url; else inlineUrl = url;
-    } catch (error) {
-      console.error("Article image failed", topic.slug, kind, error);
-    }
-  }
-
-  const blocks = (Array.isArray(article.article_blocks) ? article.article_blocks as Record<string, unknown>[] : []).flatMap((block) => {
-    if (block.type !== "image") return [block];
-    return inlineUrl ? [{ type: "image", src: inlineUrl, alt: block.alt || topic.keyword, caption: block.caption }] : [];
-  });
+  // No image provider is used (Claude does not generate images), so image blocks are dropped.
+  const blocks = (Array.isArray(article.article_blocks) ? article.article_blocks as Record<string, unknown>[] : []).filter((block) => block.type !== "image");
   const clip = (value: unknown, max: number) => String(value || "").slice(0, max).trim();
   // Cuts at a word boundary and keeps a closing question mark when the full title had one.
   const clipTitle = (value: string, max: number) => {
@@ -296,7 +264,6 @@ async function runPublish(job: Job) {
     claim_source_map: [],
     internal_links: [topic.pillar],
     image_alt: clip(article.image_alt || `Illustration for ${topic.keyword}`, 300),
-    hero_image_url: heroUrl || undefined,
     status: "published" as const,
   };
   const parsed = validateArticlePackage(pkg);
@@ -411,7 +378,8 @@ export async function runPipelineStep(): Promise<{ action: string; more: boolean
     const [active] = await sql`select count(*)::int as n from content_pipeline_jobs where stage in ('research', 'write', 'check', 'publish', 'link')`;
     if (active.n === 0) return { action: "daily-target-reached", more: false };
   }
-  const target = usingClaude() ? 5 + Math.floor(Math.random() * 6) : 1 + Math.floor(Math.random() * 2);
+  if (!usingClaude()) return { action: "claude-not-configured", more: false };
+  const target = 5 + Math.floor(Math.random() * 6);
   await sql`insert into content_pipeline_days (day, target) values (${day}, ${target}) on conflict (day) do nothing`;
   const [counter] = await sql`update content_pipeline_days set steps = steps + 1 where day = ${day} returning target, published, steps`;
   if (counter.steps > MAX_STEPS_PER_DAY) return { action: "step-limit", more: false };
@@ -455,6 +423,21 @@ export async function runPipelineStep(): Promise<{ action: string; more: boolean
     return { action: `${job.slug}: ${stage} -> ${nextStage}`, more: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof ClaudeError && error.unavailable) {
+      // Claude refused the key or has no credit: keep the job where it is (no attempt used) and
+      // email once a day so someone can top up or replace the key.
+      const notify = job.data.claude_down_notified !== day;
+      job.data.claude_down_notified = day;
+      await sql`update content_pipeline_jobs set data = ${sql.json(JSON.parse(JSON.stringify(job.data)))}::jsonb,
+        last_error = ${message.slice(0, 2000)}, locked_until = null, updated_at = now() where id = ${job.id}`;
+      if (notify) {
+        await notifyArticlePipeline("Claude API unavailable", [
+          { label: "Error", value: message.slice(0, 1500) },
+          { label: "What happens next", value: "No articles are written until the Claude API key works again (check credits in the Claude Console). The pipeline retries every 10 minutes." },
+        ]).catch(() => undefined);
+      }
+      return { action: `${job.slug}: ${stage} waiting for Claude`, more: false, detail: message.slice(0, 300) };
+    }
     const attempts = job.attempts + 1;
     const failed = Boolean((error as { final?: boolean }).final) || attempts >= MAX_STAGE_ATTEMPTS;
     await sql`update content_pipeline_jobs set stage = ${failed ? "failed" : job.stage}, attempts = ${attempts},
