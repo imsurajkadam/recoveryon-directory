@@ -3,30 +3,52 @@ import Link from "next/link";
 import { JsonLd } from "@/components/json-ld";
 import { IllustratedHero } from "@/components/illustrations";
 import { ArrowRight } from "lucide-react";
+import { getMedicaidAccessStats, type MedicaidAccessStats, type StateRow } from "@/lib/research/medicaid-access";
 import { absoluteUrl, SITE_NAME } from "@/lib/site";
 
+function listJoin(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
+// Every number on this page is computed from the live provider listings (refreshed hourly),
+// so the study always matches the directory. Populations: U.S. Census Bureau, July 1, 2025.
 export const revalidate = 3600;
 
 const PAGE_PATH = "/research/medicaid-treatment-access";
 const PAGE_TITLE = "Where Medicaid covers rehab, state by state";
-const PAGE_DESCRIPTION =
-  "Alaska has 12.75 Medicaid-accepting treatment centers per 100,000 people. Texas has 1.67. See every state, ranked, from TreatmentLane data on 33,317 US providers.";
 const H1 = "Where Medicaid pays for addiction treatment, and where it barely does";
+const PUBLISHED = "2026-12-10";
 
-export const metadata: Metadata = {
-  // seo_title is written to fit search results, so the site-name suffix is skipped.
-  title: { absolute: PAGE_TITLE },
-  description: PAGE_DESCRIPTION,
-  alternates: { canonical: PAGE_PATH },
-  openGraph: {
-    type: "article",
-    url: absoluteUrl(PAGE_PATH),
-    siteName: SITE_NAME,
-    title: PAGE_TITLE,
-    description: PAGE_DESCRIPTION,
-  },
-  twitter: { card: "summary_large_image", title: PAGE_TITLE, description: PAGE_DESCRIPTION },
-};
+const n0 = (value: number) => value.toLocaleString("en-US");
+const n2 = (value: number) => value.toFixed(2);
+const pct = (value: number) => `${(value * 100).toFixed(1)}%`;
+const longDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const times = (a: number, b: number) => (b > 0 ? Math.floor(a / b) : 0);
+
+function describe(stats: MedicaidAccessStats) {
+  const ranked = stats.ranked;
+  const states = ranked.filter((row) => row.isState);
+  const top = ranked[0];
+  const lowest = ranked[ranked.length - 1];
+  const lowestState = states[states.length - 1];
+  const byCode = (code: string) => ranked.find((row) => row.code === code);
+  const description = `${top.name} has ${n2(top.perHundredK)} Medicaid-accepting treatment centers per 100,000 people. ${lowestState.name} has ${n2(lowestState.perHundredK)}. See every state, ranked, from TreatmentLane data on ${n0(stats.allProviders)} US providers.`;
+  return { ranked, states, top, lowest, lowestState, byCode, description };
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const stats = await getMedicaidAccessStats();
+  const { description } = describe(stats);
+  return {
+    title: { absolute: PAGE_TITLE },
+    description,
+    alternates: { canonical: PAGE_PATH },
+    openGraph: { type: "article", url: absoluteUrl(PAGE_PATH), siteName: SITE_NAME, title: PAGE_TITLE, description },
+    twitter: { card: "summary_large_image", title: PAGE_TITLE, description },
+  };
+}
 
 const publisher = {
   "@type": "Organization",
@@ -64,81 +86,14 @@ function BarChart({ rows, max, caption }: { rows: BarRow[]; max: number; caption
   );
 }
 
-const topFive: Array<[string, string, string, string]> = [
-  ["Alaska", "12.75", "94", "159"],
-  ["Vermont", "12.56", "81", "122"],
-  ["Maine", "12.51", "177", "316"],
-  ["Idaho", "11.68", "237", "344"],
-  ["Kentucky", "11.35", "523", "906"],
-];
+type TableRow = [string, string, string, string, string?];
 
-const bottomFive: Array<[string, string, string, string]> = [
-  ["Alabama", "2.85", "148", "266"],
-  ["Florida", "2.24", "525", "1,510"],
-  ["Georgia", "2.05", "232", "669"],
-  ["Texas", "1.67", "530", "1,363"],
-  ["Puerto Rico", "1.57", "50", "128"],
-];
+const toRow = (row: StateRow, withShare = false): TableRow =>
+  withShare
+    ? [row.name, n2(row.perHundredK), n0(row.medicaid), n0(row.total), pct(row.acceptShare)]
+    : [row.name, n2(row.perHundredK), n0(row.medicaid), n0(row.total)];
 
-// Full 52-row table, in CSV order (Medicaid-accepting centers per 100,000, highest first).
-// Columns: state, per 100,000, Medicaid-accepting centers, total centers, share of centers
-// with insurance data that accept Medicaid. Source: data-story-2026-12-10.csv.
-const fullTable: Array<[string, string, string, string, string]> = [
-  ["Alaska", "12.75", "94", "159", "86.2%"],
-  ["Vermont", "12.56", "81", "122", "93.1%"],
-  ["Maine", "12.51", "177", "316", "91.2%"],
-  ["Idaho", "11.68", "237", "344", "94.8%"],
-  ["Kentucky", "11.35", "523", "906", "88.2%"],
-  ["Maryland", "10.12", "634", "979", "91.6%"],
-  ["West Virginia", "9.68", "171", "268", "93.4%"],
-  ["Montana", "9.61", "110", "199", "90.9%"],
-  ["Minnesota", "9.07", "529", "941", "85.2%"],
-  ["North Dakota", "8.63", "69", "130", "84.1%"],
-  ["Utah", "8.59", "304", "657", "73.8%"],
-  ["Wyoming", "7.81", "46", "77", "95.8%"],
-  ["Iowa", "7.72", "250", "414", "95.1%"],
-  ["Ohio", "7.21", "858", "1,405", "91.3%"],
-  ["Indiana", "7.10", "495", "840", "85.8%"],
-  ["Arkansas", "7.06", "220", "387", "84.9%"],
-  ["New Mexico", "6.96", "148", "243", "95.5%"],
-  ["New Hampshire", "6.92", "98", "218", "74.8%"],
-  ["South Dakota", "6.84", "64", "105", "83.1%"],
-  ["Pennsylvania", "6.76", "883", "1,457", "84.7%"],
-  ["Nebraska", "6.64", "134", "230", "89.3%"],
-  ["Wisconsin", "6.61", "395", "808", "81.4%"],
-  ["Rhode Island", "6.55", "73", "121", "94.8%"],
-  ["Massachusetts", "6.15", "440", "942", "80.3%"],
-  ["Arizona", "6.06", "462", "968", "77.8%"],
-  ["Kansas", "5.58", "166", "300", "82.6%"],
-  ["Connecticut", "5.56", "205", "421", "81.7%"],
-  ["Oregon", "5.41", "231", "470", "85.2%"],
-  ["Delaware", "5.28", "56", "120", "82.4%"],
-  ["Louisiana", "5.20", "240", "413", "86.6%"],
-  ["Tennessee", "5.18", "379", "811", "70.3%"],
-  ["Virginia", "5.07", "450", "701", "84.0%"],
-  ["New York", "5.02", "1,005", "1,790", "93.1%"],
-  ["Michigan", "4.75", "481", "851", "89.2%"],
-  ["Nevada", "4.72", "155", "270", "80.7%"],
-  ["Colorado", "4.64", "279", "674", "72.7%"],
-  ["New Jersey", "4.48", "428", "912", "70.5%"],
-  ["District of Columbia", "4.47", "31", "60", "96.9%"],
-  ["North Carolina", "4.37", "489", "986", "81.6%"],
-  ["Illinois", "4.28", "545", "1,233", "70.7%"],
-  ["Washington", "4.27", "342", "752", "81.6%"],
-  ["Oklahoma", "4.24", "175", "337", "87.9%"],
-  ["Missouri", "4.05", "254", "533", "76.7%"],
-  ["Mississippi", "3.89", "115", "227", "77.7%"],
-  ["California", "3.08", "1,212", "3,825", "52.9%"],
-  ["South Carolina", "2.94", "164", "296", "86.3%"],
-  ["Hawaii", "2.86", "41", "152", "78.8%"],
-  ["Alabama", "2.85", "148", "266", "77.1%"],
-  ["Florida", "2.24", "525", "1,510", "58.1%"],
-  ["Georgia", "2.05", "232", "669", "58.1%"],
-  ["Texas", "1.67", "530", "1,363", "62.6%"],
-  ["Puerto Rico", "1.57", "50", "128", "55.6%"],
-];
-
-function StateTable({ rows, caption }: { rows: Array<[string, string, string, string, string?]>; caption?: string }) {
+function StateTable({ rows, caption }: { rows: TableRow[]; caption?: string }) {
   return (
     <figure className="article-table">
       <div className="article-table-scroll">
@@ -170,14 +125,37 @@ function StateTable({ rows, caption }: { rows: Array<[string, string, string, st
   );
 }
 
-export default function MedicaidAccessStudyPage() {
+export default async function MedicaidAccessStudyPage() {
+  const stats = await getMedicaidAccessStats();
+  const { ranked, states, top, lowest, lowestState, byCode, description } = describe(stats);
+  const asOf = longDate(stats.asOf);
+  const topFive = ranked.slice(0, 5);
+  const bottomFive = ranked.slice(-5);
+  const national = stats.nationalAverage;
+
+  // The four most populous states, and where each sits.
+  const biggest = [...states].sort((a, b) => b.population - a.population).slice(0, 4);
+  const biggestBelow = biggest.filter((row) => row.perHundredK < national);
+  const bottomEight = ranked.slice(-8).map((row) => row.code);
+  const biggestInBottomEight = biggest.filter((row) => bottomEight.includes(row.code));
+
+  const mostCenters = [...states].sort((a, b) => b.total - a.total)[0];
+  const lowestShareState = [...states].filter((row) => row.withInsurance >= 50).sort((a, b) => a.acceptShare - b.acceptShare)[0];
+  const southLeader = ranked.filter((row) => row.south)[0];
+  const mn = byCode("MN");
+  const mo = byCode("MO");
+  const thinnest = [...states].sort((a, b) => a.coverage - b.coverage)[0];
+  const coverage = stats.rankedTotals.providers ? stats.rankedTotals.withInsurance / stats.rankedTotals.providers : 0;
+  const acceptAll = stats.rankedTotals.withInsurance ? stats.rankedTotals.medicaid / stats.rankedTotals.withInsurance : 0;
+  const chartMax = Math.max(...biggest.map((row) => row.perHundredK), national);
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Article",
     headline: H1,
-    description: PAGE_DESCRIPTION,
-    datePublished: "2026-12-10",
-    dateModified: "2026-12-10",
+    description,
+    datePublished: PUBLISHED,
+    dateModified: stats.asOf,
     author: { "@type": "Organization", name: "TreatmentLane Editorial Team", url: absoluteUrl("/about/editorial-standards") },
     publisher,
     inLanguage: "en-US",
@@ -196,11 +174,11 @@ export default function MedicaidAccessStudyPage() {
       <JsonLd data={jsonLd} />
       <JsonLd data={breadcrumb} />
       <IllustratedHero kind="guides" kicker="Research" title={H1}>
-        <p>{PAGE_DESCRIPTION}</p>
+        <p>{description}</p>
         <ul className="article-meta">
           <li>TreatmentLane data</li>
-          <li>33,317 providers</li>
-          <li>Data as of December 10, 2026</li>
+          <li>{n0(stats.allProviders)} providers</li>
+          <li>Data as of {asOf}</li>
         </ul>
       </IllustratedHero>
       <div className="article-layout">
@@ -215,71 +193,72 @@ export default function MedicaidAccessStudyPage() {
           </div>
 
           <p>
-            Where you live changes your odds of finding a treatment center that takes Medicaid by a factor of eight. We analyzed 33,317
-            addiction and mental health treatment providers listed on TreatmentLane, and counted how many in each state accept Medicaid.
-            Alaska has 12.75 Medicaid-accepting centers per 100,000 people. Texas, last among the 50 states, has 1.67.
+            Where you live changes your odds of finding a treatment center that takes Medicaid by a factor of {times(top.perHundredK, lowest.perHundredK)}.
+            We analyzed {n0(stats.allProviders)} addiction and mental health treatment providers listed on TreatmentLane, and counted how many in
+            each state accept Medicaid. {top.name} has {n2(top.perHundredK)} Medicaid-accepting centers per 100,000 people. {lowestState.name}, last
+            among the 50 states, has {n2(lowestState.perHundredK)}.
           </p>
           <p>
-            The biggest states are among the worst served per person. Texas (1.67), Georgia (2.05), Florida (2.24), and California (3.08)
-            all sit in the bottom eight, while the top five are all small states. The national average is 4.76 Medicaid-accepting centers
-            per 100,000 people.
+            {biggestBelow.length >= 3
+              ? <>The biggest states are among the worst served per person. Of the four most populous states, {listJoin(biggestBelow.map((row) => `${row.name} (${n2(row.perHundredK)})`))} fall below the national average{biggestInBottomEight.length >= 2 ? <>, and {biggestInBottomEight.length === biggestBelow.length ? (["", "", "both", "all three", "all four"][biggestInBottomEight.length] ?? "all") + " sit in the bottom eight" : listJoin(biggestInBottomEight.map((row) => row.name)) + " sit in the bottom eight"}</> : null}.</>
+              : <>Of the four most populous states, {listJoin(biggest.map((row) => `${row.name} (${n2(row.perHundredK)})`))}, {biggestBelow.length} fall below the national average.</>}
+            {" "}The national average is {n2(national)} Medicaid-accepting centers per 100,000 people.
           </p>
 
           <section id="key-findings">
             <h2>Key findings</h2>
             <ul>
-              <li>Alaska leads at 12.75 per 100,000, more than 8 times Puerto Rico (1.57) and more than 7 times Texas (1.67).</li>
-              <li>Texas has the fewest Medicaid-accepting centers per person of any state, even though it has 530 of them in absolute terms.</li>
               <li>
-                California has the most treatment centers in the country (3,825) but only 3.08 Medicaid-accepting centers per 100,000,
-                and the lowest Medicaid acceptance rate of any state: 52.9% of its centers with insurance data.
+                {top.name} leads at {n2(top.perHundredK)} per 100,000, more than {times(top.perHundredK, lowest.perHundredK)} times {lowest.name} ({n2(lowest.perHundredK)})
+                {lowest.code !== lowestState.code ? <> and more than {times(top.perHundredK, lowestState.perHundredK)} times {lowestState.name} ({n2(lowestState.perHundredK)})</> : null}.
               </li>
-              <li>Kentucky, at 11.35 per 100,000, has the highest Medicaid-accepting rate in the South, nearly 7 times Texas.</li>
               <li>
-                Minnesota has more than twice as many Medicaid-accepting centers per person as neighboring Missouri: 9.07 vs 4.05.
+                {lowestState.name} has the fewest Medicaid-accepting centers per person of any state, even though it has {n0(lowestState.medicaid)} of them in absolute terms.
               </li>
+              <li>
+                {mostCenters.name} has the most treatment centers in the country ({n0(mostCenters.total)}) but {n2(mostCenters.perHundredK)} Medicaid-accepting centers per 100,000
+                {lowestShareState && lowestShareState.code === mostCenters.code
+                  ? <>, and the lowest Medicaid acceptance rate of any state: {pct(mostCenters.acceptShare)} of its centers with insurance data.</>
+                  : <>. {pct(mostCenters.acceptShare)} of its centers with insurance data accept Medicaid.</>}
+              </li>
+              <li>
+                {southLeader.name}, at {n2(southLeader.perHundredK)} per 100,000, has the highest Medicaid-accepting rate in the South
+                {southLeader.code !== lowestState.code ? <>, {times(southLeader.perHundredK, lowestState.perHundredK)} times {lowestState.name}</> : null}.
+              </li>
+              {mn && mo ? (
+                <li>
+                  Minnesota has {n2(mn.perHundredK / mo.perHundredK)} times as many Medicaid-accepting centers per person as neighboring Missouri: {n2(mn.perHundredK)} vs {n2(mo.perHundredK)}.
+                </li>
+              ) : null}
             </ul>
           </section>
 
           <section id="top-states">
             <h2>Top 5 states</h2>
-            <StateTable rows={topFive} caption="Medicaid-accepting centers per 100,000 people, highest first." />
+            <StateTable rows={topFive.map((row) => toRow(row))} caption="Medicaid-accepting centers per 100,000 people, highest first." />
           </section>
 
           <section id="bottom-states">
             <h2>Bottom 5 states</h2>
-            <StateTable rows={bottomFive} caption="Medicaid-accepting centers per 100,000 people, lowest first." />
-            <p>Puerto Rico is a territory, not a state. Among the 50 states alone, Texas is last.</p>
+            <StateTable rows={bottomFive.map((row) => toRow(row))} caption="Medicaid-accepting centers per 100,000 people, lowest last." />
+            {lowest.code !== lowestState.code ? <p>{lowest.name} is not a state. Among the 50 states alone, {lowestState.name} is last.</p> : null}
           </section>
 
           <section id="charts">
             <h2>Top 5 vs bottom 5</h2>
             <BarChart
-              max={12.75}
-              caption="Medicaid-accepting centers per 100,000 people. Bars are scaled to Alaska, the highest value."
-              rows={[
-                { label: "Alaska", value: 12.75 },
-                { label: "Vermont", value: 12.56 },
-                { label: "Maine", value: 12.51 },
-                { label: "Idaho", value: 11.68 },
-                { label: "Kentucky", value: 11.35 },
-                { label: "Alabama", value: 2.85 },
-                { label: "Florida", value: 2.24 },
-                { label: "Georgia", value: 2.05 },
-                { label: "Texas", value: 1.67 },
-                { label: "Puerto Rico", value: 1.57 },
-              ]}
+              max={top.perHundredK}
+              caption={`Medicaid-accepting centers per 100,000 people. Bars are scaled to ${top.name}, the highest value.`}
+              rows={[...topFive, ...bottomFive].map((row) => ({ label: row.name, value: row.perHundredK }))}
             />
             <h2>The four biggest states vs the national average</h2>
             <BarChart
-              max={5.02}
-              caption="Medicaid-accepting centers per 100,000 people. The national average is 4.76. Bars are scaled to New York, the highest value in this chart."
+              max={chartMax}
+              caption={`Medicaid-accepting centers per 100,000 people. The national average is ${n2(national)}. Bars are scaled to the highest value in this chart.`}
               rows={[
-                { label: "New York", value: 5.02 },
-                { label: "National average", value: 4.76, note: "national average" },
-                { label: "California", value: 3.08 },
-                { label: "Florida", value: 2.24 },
-                { label: "Texas", value: 1.67 },
+                ...biggest.filter((row) => row.perHundredK >= national).map((row) => ({ label: row.name, value: row.perHundredK })),
+                { label: "National average", value: national, note: "national average" },
+                ...biggest.filter((row) => row.perHundredK < national).map((row) => ({ label: row.name, value: row.perHundredK })),
               ]}
             />
           </section>
@@ -288,34 +267,36 @@ export default function MedicaidAccessStudyPage() {
             <h2>Every state, ranked</h2>
             <p>
               All 50 states, the District of Columbia, and Puerto Rico, sorted by Medicaid-accepting centers per 100,000 people,
-              highest first. In total, 16,423 Medicaid-accepting centers were counted across the ranked states, out of 33,306 listed
-              providers. Of the 21,095 providers with any insurance information recorded, 77.9% accept Medicaid.
+              highest first. In total, {n0(stats.rankedTotals.medicaid)} Medicaid-accepting centers were counted across the ranked states, out of {n0(stats.rankedTotals.providers)} listed
+              providers. Of the {n0(stats.rankedTotals.withInsurance)} providers with any insurance information recorded, {pct(acceptAll)} accept Medicaid.
             </p>
-            <StateTable rows={fullTable} caption="Share is the share of centers with insurance data that accept Medicaid." />
+            <StateTable rows={ranked.map((row) => toRow(row, true))} caption="Share is the share of centers with insurance data that accept Medicaid." />
           </section>
 
           <section id="method">
             <h2>Method</h2>
             <ul>
               <li>
-                Source: TreatmentLane&apos;s own provider database, 33,317 providers, read December 10, 2026. A center counts as
-                Medicaid-accepting if its insurance field lists &ldquo;Medicaid&rdquo; or &ldquo;Medi-Cal&rdquo; (California&apos;s Medicaid
-                program). 351 centers list Medi-Cal without Medicaid and would otherwise be missed.
+                Source: TreatmentLane&apos;s own provider database, {n0(stats.allProviders)} published providers, read {asOf}. The numbers on this page update
+                hourly from the live directory. A center counts as Medicaid-accepting if its insurance field lists &ldquo;Medicaid&rdquo; or
+                &ldquo;Medi-Cal&rdquo; (California&apos;s Medicaid program). {n0(stats.mediCalOnly)} centers list Medi-Cal without Medicaid and would otherwise be missed.
               </li>
-              <li>Populations: U.S. Census Bureau July 1, 2025 estimates.</li>
+              <li>Populations: U.S. Census Bureau, July 1, 2025 estimates (NST-EST2025-POP).</li>
               <li>
-                Insurance information is recorded for 21,095 of 33,306 providers in the ranked states (63.3%). The remaining 36.7% have
-                no insurance data at all, so the per-100,000 figures are a floor: the true count is higher wherever insurance data is
-                missing. Hawaii is thinnest (34.2% coverage).
+                Insurance information is recorded for {n0(stats.rankedTotals.withInsurance)} of {n0(stats.rankedTotals.providers)} providers in the ranked states ({pct(coverage)}). The
+                remaining {pct(1 - coverage)} have no insurance data at all, so the per-100,000 figures are a floor: the true count is higher wherever
+                insurance data is missing. {thinnest.name} is thinnest ({pct(thinnest.coverage)} coverage).
               </li>
               <li>
                 The database records whether a center lists Medicaid as accepted, not whether it currently has open beds, what it charges,
                 or whether it is in network for a specific Medicaid plan. Counts are listings, not capacity.
               </li>
-              <li>
-                Guam (5 centers), U.S. Virgin Islands (4), and Northern Mariana Islands (2) are excluded from the per-capita ranking
-                because no July 2025 population estimate is published for them.
-              </li>
+              {stats.excluded.length ? (
+                <li>
+                  {listJoin(stats.excluded.map((row) => `${row.name} (${n0(row.total)} ${row.total === 1 ? "center" : "centers"})`))} {stats.excluded.length === 1 ? "is" : "are"} excluded
+                  from the per-capita ranking because no July 2025 population estimate is published for {stats.excluded.length === 1 ? "it" : "them"} in the same series.
+                </li>
+              ) : null}
             </ul>
           </section>
 
@@ -340,8 +321,8 @@ export default function MedicaidAccessStudyPage() {
 
           <h2>Sources</h2>
           <ul>
-            <li>TreatmentLane provider database, 33,317 providers, read December 10, 2026.</li>
-            <li>U.S. Census Bureau, July 1, 2025 population estimates.</li>
+            <li>TreatmentLane provider database, {n0(stats.allProviders)} published providers, read {asOf}.</li>
+            <li>U.S. Census Bureau, Annual Estimates of the Resident Population, July 1, 2025 (NST-EST2025-POP).</li>
           </ul>
         </article>
 
