@@ -2,7 +2,7 @@ import "server-only";
 
 import { CITY_INDEX_MIN_LISTINGS, careSearchFilter, careTypeForText, careTypePillar, cityCarePath, cityCareTypes, cityPath, isIndexedCityCarePage, stateByCode, type CityCareType } from "@/lib/city-pages";
 import { guidesForPillar, getLinkableGuides, rankRelated, type LinkableGuide } from "@/lib/internal-links";
-import { getCitiesWithMinListings, getFilteredCityCounts } from "@/lib/providers";
+import { getCitiesWithMinListings, getFilteredCityCounts, type FilteredCityCount } from "@/lib/providers";
 import type { Provider } from "@/lib/types";
 
 // Two-way links between guides and the directory (Dec 2026 growth plan, move 1):
@@ -19,8 +19,16 @@ function unique<T>(items: T[], key: (item: T) => string) {
 // One national list per care type (cached for an hour and shared with cities.xml), filtered in memory.
 // Asking the database per state or per provider would multiply queries during builds.
 const NATIONAL_CITY_LIMIT = 2000;
-function nationalCityCounts(type: CityCareType) {
-  return getFilteredCityCounts(careSearchFilter(type), NATIONAL_CITY_LIMIT).catch(() => []);
+// In-flight and recent lookups are shared inside one server instance, so dozens of pages rendering at
+// once (during a build) send one query per care type instead of one each.
+const NATIONAL_CACHE_MS = 10 * 60 * 1000;
+const nationalCache = new Map<string, { at: number; value: Promise<FilteredCityCount[]> }>();
+function nationalCityCounts(type: CityCareType): Promise<FilteredCityCount[]> {
+  const hit = nationalCache.get(type.slug);
+  if (hit && Date.now() - hit.at < NATIONAL_CACHE_MS) return hit.value;
+  const value = getFilteredCityCounts(careSearchFilter(type), NATIONAL_CITY_LIMIT).catch(() => [] as FilteredCityCount[]);
+  nationalCache.set(type.slug, { at: Date.now(), value });
+  return value;
 }
 
 /** The largest indexable city pages for one care type, across the country or within a state. */
