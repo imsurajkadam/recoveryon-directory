@@ -4,7 +4,8 @@ import { nationalCityCounts } from "@/lib/directory-links";
 import { absoluteUrl } from "@/lib/site";
 import { sitemapResponse } from "@/lib/sitemap-xml";
 
-export const revalidate = 86400;
+// Built on request rather than during the static build (the build timed out on it); the queries behind it are cached.
+export const dynamic = "force-dynamic";
 
 export async function GET() {
   const cities = await getCitiesWithMinListings(CITY_INDEX_MIN_LISTINGS);
