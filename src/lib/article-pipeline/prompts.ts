@@ -90,7 +90,6 @@ export function writerMessages(input: {
     '{"type":"checklist","title":"optional","items":["..."]} (2-15 items)',
     '{"type":"stats","title":"From TreatmentLane listings","items":[{"value":"16,072","label":"listings accept Medicaid"}],"note":"Counts of published TreatmentLane listings as of DATE."} (2-4 items, numbers ONLY from the TreatmentLane data, with commas)',
     '{"type":"callout","tone":"info|tip|warning","title":"optional","text":"..."} (a warning callout must tell readers to call 911 in a medical emergency and call or text 988 in a mental health crisis)',
-    '{"type":"image","image_key":"inline-1","alt":"descriptive alt text","caption":"short caption"} (exactly one, right after the second H2)',
     '{"type":"cta","text":"one sentence","label":"2-4 words","href":"/internal-path"} (one or two, pointing to listings pages)',
   ].join("\n");
   const user = [
@@ -101,7 +100,7 @@ export function writerMessages(input: {
     `Research JSON: ${JSON.stringify(input.research)}`,
     blocks,
     input.feedback?.length ? `A fact-checker rejected the previous draft. Fix every one of these problems: ${input.feedback.join(" | ")}` : "",
-    "Return ONLY one JSON object with keys: title (50-65 characters, includes the keyword naturally), seo_title (max 60 characters), meta_description (140-155 characters), excerpt (1-2 sentences), secondary_keywords (4-8 strings), article_blocks, faq (4-6 objects {question, answer}), sources (the research sources you cited, as {title, url, publisher}), image_alt (alt text for the hero image), image_prompts {hero, inline} (each describes ONE simple editorial illustration for this topic).",
+    "Return ONLY one JSON object with keys: title (50-65 characters, includes the keyword naturally), seo_title (max 60 characters), meta_description (140-155 characters), excerpt (1-2 sentences), secondary_keywords (4-8 strings), article_blocks, faq (4-6 objects {question, answer}), sources (the research sources you cited, as {title, url, publisher}), image_alt (a short description of the topic, used as alt text). Do not include image blocks.",
   ].filter(Boolean).join("\n\n");
   return [{ role: "system" as const, content: system }, { role: "user" as const, content: user }];
 }

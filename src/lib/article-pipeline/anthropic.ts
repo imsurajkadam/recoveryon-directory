@@ -1,22 +1,17 @@
 import "server-only";
 
-import type { ChatResult } from "@/lib/article-pipeline/openrouter";
+import type { ChatResult } from "@/lib/article-pipeline/reply";
 
-// Claude (Anthropic API) client for the article pipeline. Used while the prepaid Claude API credits
-// last (ANTHROPIC_CREDITS_UNTIL, default 9 Dec 2026). After that, or if the key is missing or the
-// credits run out, the pipeline falls back to DeepSeek on OpenRouter (see llm.ts).
+// Claude (Anthropic API) client for the article pipeline. Claude is the only AI provider the
+// pipeline uses (research with web search, writing, fact-checking and interlinking).
 
 export const CLAUDE_MODEL = process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 
 // USD per million tokens, and per web search. Claude Sonnet 5.5 list prices.
 const PRICE = { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2, search: 0.01 };
 
-const DEFAULT_UNTIL = "2026-12-09T07:30:00Z";
-
 export function claudeConfigured() {
-  if (!process.env.ANTHROPIC_API_KEY) return false;
-  const until = Date.parse(process.env.ANTHROPIC_CREDITS_UNTIL || DEFAULT_UNTIL);
-  return Number.isNaN(until) || Date.now() < until;
+  return Boolean(process.env.ANTHROPIC_API_KEY);
 }
 
 type Message = { role: "system" | "user" | "assistant"; content: string };
@@ -53,7 +48,7 @@ function costOf(usage: Usage | undefined) {
 
 /**
  * Sends one request to Claude. `webSearch` turns on Anthropic's server-side web search tool.
- * Returns the same shape as openRouterChat so the pipeline does not care which provider answered.
+ * Returns the shared ChatResult shape used by the pipeline.
  */
 export async function claudeChat(input: { messages: Message[]; maxTokens: number; webSearch?: number }, timeoutMs = 270_000): Promise<ChatResult> {
   const key = process.env.ANTHROPIC_API_KEY;
