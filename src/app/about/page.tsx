@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { IllustratedHero, StatRow, StepsDiagram, VerificationLadder } from "@/components/illustrations";
+import { IntroVideo, INTRO_VIDEO } from "@/components/intro-video";
 import { listingSteps } from "@/lib/care-facts";
 import { getDirectoryOverview } from "@/lib/providers";
 
@@ -11,6 +12,10 @@ export const metadata: Metadata = { title: "About TreatmentLane", description: "
 export default async function AboutPage() {
   const overview = await getDirectoryOverview();
   return <><IllustratedHero kind="about" kicker="About" title="A clearer lane through treatment information"><p>TreatmentLane helps people find, compare, and verify recovery resources without pretending that a directory can make the decision for them.</p></IllustratedHero>
+    <section className="section section-snug" aria-labelledby="about-video-heading"><div className="shell video-narrow">
+      <div className="section-heading"><div><h2 id="about-video-heading">TreatmentLane in one minute</h2><p>Who we are, what you can find here, and how to use it.</p></div><Link className="text-link" href={INTRO_VIDEO.watchPath} prefetch={false}>Read the transcript</Link></div>
+      <IntroVideo caption={false} />
+    </div></section>
     {overview.total > 0 && <section className="section section-snug"><div className="shell"><StatRow stats={[
       { label: "Published listings", value: overview.total.toLocaleString("en-US") },
       { label: "Cities covered", value: overview.cities.toLocaleString("en-US") },

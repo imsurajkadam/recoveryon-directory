@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, Check, ClipboardCheck, MapPinned, PhoneCall, ShieldCheck } from "lucide-react";
 import { careAccentStyle, getCareVisual } from "@/components/care-visuals";
+import { IntroVideo, INTRO_VIDEO, introVideoJsonLd } from "@/components/intro-video";
+import { JsonLd } from "@/components/json-ld";
 import { SearchForm } from "@/components/search-form";
 import { careCategories, featuredStateCodes, guides, states } from "@/lib/content";
 import { insurers } from "@/lib/insurance-data";
@@ -67,6 +69,24 @@ export default async function Home() {
           <div><ClipboardCheck /><span><strong>{total ? `${total.toLocaleString("en-US")} listings` : "Nationwide listings"}</strong><small>All 50 states, searchable by care, city, and insurance</small></span></div>
           <div><VerifiedTick size={30} /><span><strong>{verifiedTotal ? `${verifiedTotal.toLocaleString("en-US")} provider-verified` : "Provider-verified listings"}</strong><small>Claimed and confirmed by the provider, marked with a blue tick</small></span></div>
           <div><BadgeCheck /><span><strong>No hidden paid ranking</strong><small>Paid placements are always labeled Featured</small></span></div>
+        </div>
+      </section>
+
+      <section className="section section-video" aria-labelledby="intro-video-heading">
+        <JsonLd data={introVideoJsonLd()} />
+        <div className="shell video-split">
+          <div>
+            <span className="kicker plain">Watch in 1 minute</span>
+            <h2 id="intro-video-heading">New here? See how TreatmentLane works</h2>
+            <p className="lead">A short, plain-language tour of how to find, compare, and contact treatment, for free.</p>
+            <ul className="check-list">
+              <li><Check /> Search {total ? `${Math.floor(total / 1000).toLocaleString("en-US")},000+` : "thousands of"} listings by city, care type, and insurance</li>
+              <li><Check /> See phone numbers, services, and how each listing was checked</li>
+              <li><Check /> Learn the basics with free, plain-language guides</li>
+            </ul>
+            <Link className="text-link" href={INTRO_VIDEO.watchPath} prefetch={false}>Watch with transcript <ArrowRight size={16} /></Link>
+          </div>
+          <IntroVideo />
         </div>
       </section>
 

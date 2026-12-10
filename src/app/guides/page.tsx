@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { IllustratedHero, SpotArt } from "@/components/illustrations";
+import { IntroVideo, INTRO_VIDEO } from "@/components/intro-video";
 import { getPublishedArticleSummaries } from "@/lib/articles";
 import { guides } from "@/lib/content";
 import { guideTopic, guideTopicOrder } from "@/lib/guide-topics";
@@ -22,6 +23,10 @@ export default async function GuidesPage() {
     <IllustratedHero kind="guides" kicker="Guides" title="Clear questions for difficult decisions">
       <p>{cards.length} plain-language guides, grouped by what you are trying to work out. They are educational and do not replace advice from a qualified professional.</p>
     </IllustratedHero>
+    <section className="section section-snug section-tint" aria-labelledby="guides-video-heading"><div className="shell video-split video-split-compact">
+      <div><span className="kicker plain">New here?</span><h2 id="guides-video-heading">Start with a one-minute overview</h2><p className="lead">See what TreatmentLane covers before you dive into a guide.</p><Link className="text-link" href={INTRO_VIDEO.watchPath} prefetch={false}>Watch with transcript <ArrowRight size={16} /></Link></div>
+      <IntroVideo caption={false} />
+    </div></section>
     <section className="section section-snug"><div className="shell">
       <nav className="guide-topic-nav" aria-label="Guide topics">{groups.map(({ topic, cards: items }) => <a key={topic.id} href={`#${topic.id}`}>{topic.label} ({items.length})</a>)}</nav>
       {groups.map(({ topic, cards: items }) => <section className="guide-topic" id={topic.id} key={topic.id}>
