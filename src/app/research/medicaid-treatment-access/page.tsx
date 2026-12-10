@@ -5,6 +5,7 @@ import { IllustratedHero } from "@/components/illustrations";
 import { ArrowRight } from "lucide-react";
 import { getMedicaidAccessStats, type MedicaidAccessStats, type StateRow } from "@/lib/research/medicaid-access";
 import { absoluteUrl, SITE_NAME } from "@/lib/site";
+import { connection } from "next/server";
 
 function listJoin(items: string[]): string {
   if (items.length <= 1) return items.join("");
@@ -38,8 +39,15 @@ function describe(stats: MedicaidAccessStats) {
   return { ranked, states, top, lowest, lowestState, byCode, description };
 }
 
+// Builds without a database (the GitHub "Verify TreatmentLane build" check has no DATABASE_URL) render this page
+// on request instead of failing the build. With a database, the page is prerendered and refreshed hourly as before.
+async function loadStats() {
+  if (!process.env.DATABASE_URL) await connection();
+  return getMedicaidAccessStats();
+}
+
 export async function generateMetadata(): Promise<Metadata> {
-  const stats = await getMedicaidAccessStats();
+  const stats = await loadStats();
   const { description } = describe(stats);
   return {
     title: { absolute: PAGE_TITLE },
@@ -126,7 +134,7 @@ function StateTable({ rows, caption }: { rows: TableRow[]; caption?: string }) {
 }
 
 export default async function MedicaidAccessStudyPage() {
-  const stats = await getMedicaidAccessStats();
+  const stats = await loadStats();
   const { ranked, states, top, lowest, lowestState, byCode, description } = describe(stats);
   const asOf = longDate(stats.asOf);
   const topFive = ranked.slice(0, 5);
