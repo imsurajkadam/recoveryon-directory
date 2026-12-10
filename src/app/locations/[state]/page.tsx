@@ -49,13 +49,11 @@ export default async function StatePage({ params, searchParams }: { params: Prom
   const editorial = stateEditorial[slug];
   const query = await searchParams;
   const result = await searchProviders({ state: state.code, page: Math.max(Number.parseInt(query.page || "1", 10) || 1, 1) });
-  const [topCities, categoryCounts, guides, ...careCityLinks] = await Promise.all([
-    getStateTopCities(state.code),
-    getStateCategoryCounts(state.code),
-    guidesForPlace(state.name).catch(() => []),
-    ...cityCareTypes.map((type) => topCityCareLinks(type, { state: state.code, limit: 4 }).catch(() => [])),
-  ]);
-  const careCityLinkList = careCityLinks.flat();
+  const [topCities, categoryCounts] = await Promise.all([getStateTopCities(state.code), getStateCategoryCounts(state.code)]);
+  const guides = await guidesForPlace(state.name).catch(() => []);
+  // One query per care type at most, shared by every state page (see directory-links.ts), run one at a time.
+  const careCityLinkList = [];
+  for (const type of cityCareTypes) careCityLinkList.push(...(await topCityCareLinks(type, { state: state.code, limit: 4 }).catch(() => [])));
   const categoryCountByName = new Map(categoryCounts.map((item) => [item.category, item.count]));
   const careTypes = careCategories
     .map((category) => ({ ...category, count: categoryCountByName.get(category.name) || 0 }))

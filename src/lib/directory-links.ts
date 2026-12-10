@@ -2,7 +2,7 @@ import "server-only";
 
 import { CITY_INDEX_MIN_LISTINGS, careSearchFilter, careTypeForText, careTypePillar, cityCarePath, cityCareTypes, cityPath, isIndexedCityCarePage, stateByCode, type CityCareType } from "@/lib/city-pages";
 import { guidesForPillar, getLinkableGuides, rankRelated, type LinkableGuide } from "@/lib/internal-links";
-import { getCitiesWithMinListings, getFilteredCityCounts, type FilteredCityCount } from "@/lib/providers";
+import { getCitiesWithMinListings, getFilteredCityCounts, type CityCount, type FilteredCityCount } from "@/lib/providers";
 import type { Provider } from "@/lib/types";
 
 // Two-way links between guides and the directory (Dec 2026 growth plan, move 1):
@@ -23,7 +23,7 @@ const NATIONAL_CITY_LIMIT = 2000;
 // once (during a build) send one query per care type instead of one each.
 const NATIONAL_CACHE_MS = 10 * 60 * 1000;
 const nationalCache = new Map<string, { at: number; value: Promise<FilteredCityCount[]> }>();
-function nationalCityCounts(type: CityCareType): Promise<FilteredCityCount[]> {
+export function nationalCityCounts(type: CityCareType): Promise<FilteredCityCount[]> {
   const hit = nationalCache.get(type.slug);
   if (hit && Date.now() - hit.at < NATIONAL_CACHE_MS) return hit.value;
   const value = getFilteredCityCounts(careSearchFilter(type), NATIONAL_CITY_LIMIT).catch(() => [] as FilteredCityCount[]);
@@ -44,9 +44,17 @@ export async function topCityCareLinks(type: CityCareType, options: { state?: st
     .slice(0, limit);
 }
 
+let indexedCitiesCache: { at: number; value: Promise<CityCount[]> } | null = null;
+function indexedCities(): Promise<CityCount[]> {
+  if (indexedCitiesCache && Date.now() - indexedCitiesCache.at < NATIONAL_CACHE_MS) return indexedCitiesCache.value;
+  const value = getCitiesWithMinListings(CITY_INDEX_MIN_LISTINGS).catch(() => [] as CityCount[]);
+  indexedCitiesCache = { at: Date.now(), value };
+  return value;
+}
+
 /** The largest indexable city pages overall. */
 export async function topCityLinks(limit = 8, stateCode?: string): Promise<DirectoryLink[]> {
-  const cities = await getCitiesWithMinListings(CITY_INDEX_MIN_LISTINGS).catch(() => []);
+  const cities = await indexedCities();
   return cities
     .filter((item) => !stateCode || item.state === stateCode)
     .flatMap((item) => {

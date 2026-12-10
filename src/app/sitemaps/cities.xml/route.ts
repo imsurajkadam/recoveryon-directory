@@ -1,5 +1,6 @@
-import { CITY_CARE_INDEX_MIN_LISTINGS, CITY_INDEX_MIN_LISTINGS, careSearchFilter, cityCarePath, cityCareTypes, cityPath, indexedCityCarePages, stateByCode } from "@/lib/city-pages";
-import { getCitiesWithMinListings, getFilteredCityCounts } from "@/lib/providers";
+import { CITY_CARE_INDEX_MIN_LISTINGS, CITY_INDEX_MIN_LISTINGS, cityCarePath, cityCareTypes, cityPath, indexedCityCarePages, stateByCode } from "@/lib/city-pages";
+import { getCitiesWithMinListings } from "@/lib/providers";
+import { nationalCityCounts } from "@/lib/directory-links";
 import { absoluteUrl } from "@/lib/site";
 import { sitemapResponse } from "@/lib/sitemap-xml";
 
@@ -14,10 +15,10 @@ export async function GET() {
     return state ? [{ loc: absoluteUrl(cityPath(state, item.city)), lastmod: item.updatedAt, changefreq: "weekly" as const, priority: 0.7 }] : [];
   });
   // City x care pages: the hand-picked wave plus every combination with enough listings to be indexed.
-  const careCounts = await Promise.all(cityCareTypes.map(async (type) => ({
-    type,
-    counts: (await getFilteredCityCounts(careSearchFilter(type), 2000).catch(() => [])).filter((item) => item.count >= CITY_CARE_INDEX_MIN_LISTINGS),
-  })));
+  const careCounts: { type: (typeof cityCareTypes)[number]; counts: Awaited<ReturnType<typeof nationalCityCounts>> }[] = [];
+  for (const type of cityCareTypes) {
+    careCounts.push({ type, counts: (await nationalCityCounts(type)).filter((item) => item.count >= CITY_CARE_INDEX_MIN_LISTINGS) });
+  }
   const carePages = [
     ...indexedCityCarePages,
     ...careCounts.flatMap(({ type, counts }) => counts.map((item) => ({ state: item.state, city: item.city, care: type.slug }))),
