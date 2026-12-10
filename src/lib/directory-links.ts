@@ -93,14 +93,28 @@ export function providerCareTypes(provider: Pick<Provider, "categories" | "level
 /** Guides that answer questions a visitor to this provider is likely to have (its care types and insurance). */
 export async function guidesForProvider(provider: Pick<Provider, "categories" | "levelsOfCare" | "treatmentTypes" | "insurance">, limit = 4): Promise<LinkableGuide[]> {
   const all = await getLinkableGuides().catch(() => []);
+  const types = providerCareTypes(provider);
+  const values = [...provider.categories, ...provider.levelsOfCare, ...provider.treatmentTypes].join(" ").toLowerCase();
+  // Keep guides about a care type the provider does not offer (detox, sober living, residential) off its page.
+  const offered = new Set(types.map((type) => type.slug));
+  const fits = (guide: LinkableGuide) => {
+    const text = `${guide.slug} ${guide.title}`.toLowerCase();
+    if (/detox|withdrawal/.test(text) && !offered.has("detox")) return false;
+    if (/sober[- ]living/.test(text) && !offered.has("sober-living")) return false;
+    if (/residential|inpatient/.test(text) && !offered.has("residential") && !/outpatient/.test(text)) return false;
+    return true;
+  };
+  const pool = all.filter(fits);
   const picks: LinkableGuide[] = [];
-  for (const type of providerCareTypes(provider).slice(0, 2)) {
-    picks.push(...(await guidesForPillar(careTypePillar[type.slug] || "", [type.short, type.singular], 2).catch(() => [])));
+  for (const type of types.slice(0, 2)) {
+    picks.push(...(await guidesForPillar(careTypePillar[type.slug] || "", [type.short, type.singular], 2).catch(() => [])).filter(fits));
   }
+  if (!types.length && /outpatient/.test(values)) picks.push(...rankRelated({ title: "who is outpatient rehab right for outpatient cost" }, pool, 2));
+  if (/mental health/.test(values)) picks.push(...rankRelated({ title: "integrated mental health and addiction care" }, pool, 1));
   const insurance = provider.insurance.map((item) => item.toLowerCase());
-  if (insurance.some((item) => item.includes("medicaid"))) picks.push(...rankRelated({ title: "does medicaid cover rehab", extra: ["medicaid"] }, all, 1));
-  if (insurance.some((item) => item.includes("medicare"))) picks.push(...rankRelated({ title: "does medicare cover rehab", extra: ["medicare"] }, all, 1));
-  picks.push(...rankRelated({ title: "questions to ask a treatment center before admission", extra: CHOOSING_KEYWORDS }, all, 2));
+  if (insurance.some((item) => item.includes("medicaid"))) picks.push(...rankRelated({ title: "medicaid managed care rehab coverage", extra: ["medicaid"] }, pool, 1));
+  if (insurance.some((item) => item.includes("medicare"))) picks.push(...rankRelated({ title: "does medicare cover addiction treatment", extra: ["medicare"] }, pool, 1));
+  picks.push(...rankRelated({ title: "questions to ask a treatment center", extra: CHOOSING_KEYWORDS }, pool, 2));
   return unique(picks, (guide) => guide.slug).slice(0, limit);
 }
 
