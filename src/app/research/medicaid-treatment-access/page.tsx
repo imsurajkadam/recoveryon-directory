@@ -6,6 +6,12 @@ import { ArrowRight } from "lucide-react";
 import { getMedicaidAccessStats, type MedicaidAccessStats, type StateRow } from "@/lib/research/medicaid-access";
 import { absoluteUrl, SITE_NAME } from "@/lib/site";
 
+function listJoin(items: string[]): string {
+  if (items.length <= 1) return items.join("");
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
+}
+
 // Every number on this page is computed from the live provider listings (refreshed hourly),
 // so the study always matches the directory. Populations: U.S. Census Bureau, July 1, 2025.
 export const revalidate = 3600;
@@ -194,8 +200,8 @@ export default async function MedicaidAccessStudyPage() {
           </p>
           <p>
             {biggestBelow.length >= 3
-              ? <>The biggest states are among the worst served per person. Of the four most populous states, {biggestBelow.map((row) => `${row.name} (${n2(row.perHundredK)})`).join(", ")} fall below the national average{biggestInBottomEight.length >= 2 ? <>, and {biggestInBottomEight.map((row) => row.name).join(" and ")} sit in the bottom eight</> : null}.</>
-              : <>Of the four most populous states, {biggest.map((row) => `${row.name} (${n2(row.perHundredK)})`).join(", ")}, {biggestBelow.length} fall below the national average.</>}
+              ? <>The biggest states are among the worst served per person. Of the four most populous states, {listJoin(biggestBelow.map((row) => `${row.name} (${n2(row.perHundredK)})`))} fall below the national average{biggestInBottomEight.length >= 2 ? <>, and {biggestInBottomEight.length === biggestBelow.length ? (["", "", "both", "all three", "all four"][biggestInBottomEight.length] ?? "all") + " sit in the bottom eight" : listJoin(biggestInBottomEight.map((row) => row.name)) + " sit in the bottom eight"}</> : null}.</>
+              : <>Of the four most populous states, {listJoin(biggest.map((row) => `${row.name} (${n2(row.perHundredK)})`))}, {biggestBelow.length} fall below the national average.</>}
             {" "}The national average is {n2(national)} Medicaid-accepting centers per 100,000 people.
           </p>
 
@@ -287,7 +293,7 @@ export default async function MedicaidAccessStudyPage() {
               </li>
               {stats.excluded.length ? (
                 <li>
-                  {stats.excluded.map((row) => `${row.name} (${n0(row.total)} ${row.total === 1 ? "center" : "centers"})`).join(", ")} {stats.excluded.length === 1 ? "is" : "are"} excluded
+                  {listJoin(stats.excluded.map((row) => `${row.name} (${n0(row.total)} ${row.total === 1 ? "center" : "centers"})`))} {stats.excluded.length === 1 ? "is" : "are"} excluded
                   from the per-capita ranking because no July 2025 population estimate is published for {stats.excluded.length === 1 ? "it" : "them"} in the same series.
                 </li>
               ) : null}
