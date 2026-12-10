@@ -5,6 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { JsonLd } from "@/components/json-ld";
 import { RelatedGuides } from "@/components/related-guides";
+import { GuideDirectoryLinks } from "@/components/directory-links";
 import { relatedGuidesFor } from "@/lib/internal-links";
 import { blockText, getPublishedArticleBySlug, type ArticleBlock, type ArticleSource } from "@/lib/articles";
 import { guides } from "@/lib/content";
@@ -188,6 +189,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
           {guide.sections.map((section, index) => <section key={section.heading} id={slugifyHeading(section.heading)}><h2>{withQuestionMark(section.heading)}</h2><p>{section.body}</p>{index === 0 ? <TopicDiagram topic={topic} /> : null}</section>)}
           {guide.faq?.length ? <section id="faqs"><h2>Frequently asked questions</h2>{guide.faq.map((item) => <div key={item.question}><h3>{withQuestionMark(item.question)}</h3><p>{item.answer}</p></div>)}</section> : null}
           <RelatedGuides guides={related} />
+          <GuideDirectoryLinks slug={guide.slug} title={guide.title} />
           {guide.related?.length ? <section><h2>Related pages</h2><ul>{guide.related.map((item) => <li key={item.href}><Link href={item.href} prefetch={false}>{item.label}</Link></li>)}</ul></section> : null}
           <h2>Sources and further help</h2><ul>{guide.sources.map((source) => <li key={source.href}><a href={source.href} target="_blank" rel="noopener noreferrer">{source.label}</a></li>)}</ul>
         </article>
@@ -244,6 +246,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
         {hasOwnImages ? null : <TopicDiagram topic={topic} />}
         {article.faq.length ? <section id="faqs"><h2>Frequently asked questions</h2>{article.faq.map((item) => <div className="article-faq" key={item.question}><h3>{withQuestionMark(item.question)}</h3><p>{item.answer}</p></div>)}</section> : null}
         <RelatedGuides guides={related} />
+        <GuideDirectoryLinks slug={article.slug} title={article.title} />
         <h2>Sources</h2><ul>{article.sources.map((source) => { const href = safeSource(source); return href ? <li key={href}><a href={href} target="_blank" rel="noopener noreferrer">{source.title || source.label || source.publisher || href}</a></li> : null; })}</ul>
       </article>
       <GuideAside headings={articleHeadings} topic={topic} hasFaq={article.faq.length > 0} />

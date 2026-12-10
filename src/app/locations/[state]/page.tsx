@@ -19,7 +19,10 @@ import { buildFaqPageJsonLd, getStateFaqs } from "@/lib/faq-schema";
 import { FaqSection } from "@/components/faq-section";
 import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
 import { absoluteUrl } from "@/lib/site";
-import { cityPath } from "@/lib/city-pages";
+import { cityCareTypes, cityPath } from "@/lib/city-pages";
+import { RelatedGuides } from "@/components/related-guides";
+import { DirectoryLinkGrid } from "@/components/directory-links";
+import { guidesForPlace, topCityCareLinks } from "@/lib/directory-links";
 
 export const revalidate = 3600;
 
@@ -46,7 +49,13 @@ export default async function StatePage({ params, searchParams }: { params: Prom
   const editorial = stateEditorial[slug];
   const query = await searchParams;
   const result = await searchProviders({ state: state.code, page: Math.max(Number.parseInt(query.page || "1", 10) || 1, 1) });
-  const [topCities, categoryCounts] = await Promise.all([getStateTopCities(state.code), getStateCategoryCounts(state.code)]);
+  const [topCities, categoryCounts, guides, ...careCityLinks] = await Promise.all([
+    getStateTopCities(state.code),
+    getStateCategoryCounts(state.code),
+    guidesForPlace(state.name).catch(() => []),
+    ...cityCareTypes.map((type) => topCityCareLinks(type, { state: state.code, limit: 4 }).catch(() => [])),
+  ]);
+  const careCityLinkList = careCityLinks.flat();
   const categoryCountByName = new Map(categoryCounts.map((item) => [item.category, item.count]));
   const careTypes = careCategories
     .map((category) => ({ ...category, count: categoryCountByName.get(category.name) || 0 }))
@@ -105,6 +114,15 @@ export default async function StatePage({ params, searchParams }: { params: Prom
       <p>{editorial.intro}</p>
       {editorial.sections.map((section) => <section key={section.heading}><h3>{withQuestionMark(section.heading)}</h3><p>{section.body}</p></section>)}
     </div></section> : null}
+    {careCityLinkList.length ? <section className="section section-snug"><div className="shell">
+      <div className="results-heading"><div><h2>Compare care types by city in {state.name}</h2><p>The {state.name} cities with the most listings for each type of care.</p></div></div>
+      <DirectoryLinkGrid links={careCityLinkList} />
+    </div></section> : null}
+
+    {guides.length ? <section className="section section-snug"><div className="shell content-shell">
+      <RelatedGuides guides={guides} title={`Guides for finding treatment in ${state.name}`} id="state-guides" />
+    </div></section> : null}
+
     <FaqSection faqs={faqs} />
   </>;
 }
