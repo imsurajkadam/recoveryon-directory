@@ -903,3 +903,19 @@ a.location-count-badge:hover { border-color: var(--teal); background: #e4f5f2; }
 /* Buttons never take link underlines or link colors from the container they sit in. */
 a.button, a.button:hover { text-decoration: none; }
 .button:not(.button-secondary):not(.button-light):hover { color: white; }
+
+/* Intro video */
+.intro-video { margin: 0; }
+.intro-video-frame { position: relative; aspect-ratio: 16 / 9; border-radius: 22px; overflow: hidden; background: #eaf6f2; border: 1px solid var(--line); box-shadow: var(--shadow); }
+.intro-video video { display: block; width: 100%; height: 100%; object-fit: cover; background: #eaf6f2; }
+.intro-video figcaption { display: flex; align-items: center; gap: 8px; margin-top: 12px; color: var(--ink-soft); font-size: .85rem; font-weight: 600; }
+.intro-video figcaption svg { color: var(--teal); }
+.video-split { display: grid; grid-template-columns: .85fr 1.15fr; gap: 64px; align-items: center; }
+.video-split-compact { grid-template-columns: 1fr 1fr; gap: 48px; }
+.video-split .check-list { margin: 22px 0 26px; }
+.video-narrow { max-width: 980px; }
+.video-page-hero h1 { margin-bottom: 14px; }
+.video-page-hero .lead { max-width: 680px; margin-bottom: 30px; }
+.video-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.video-crisis-note { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); font-size: .92rem; }
+@media (max-width: 980px) { .video-split, .video-split-compact { grid-template-columns: 1fr; gap: 30px; } }

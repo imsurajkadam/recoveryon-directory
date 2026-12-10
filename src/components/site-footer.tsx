@@ -28,6 +28,7 @@ export function SiteFooter() {
           <Link href="/how-we-verify" prefetch={false}>How we verify</Link>
           <Link href="/corrections" prefetch={false}>Request a correction</Link>
           <Link href="/about" prefetch={false}>About us</Link>
+          <Link href="/video" prefetch={false}>Watch our 1-minute intro</Link>
           <Link href="/contact" prefetch={false}>Contact</Link>
           <Link href="/advertise" prefetch={false}>Advertise</Link>
         </div>
