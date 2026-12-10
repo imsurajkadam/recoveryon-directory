@@ -16,7 +16,7 @@ export async function GET() {
   // City x care pages: the hand-picked wave plus every combination with enough listings to be indexed.
   const careCounts = await Promise.all(cityCareTypes.map(async (type) => ({
     type,
-    counts: (await getFilteredCityCounts(careSearchFilter(type), 2000)).filter((item) => item.count >= CITY_CARE_INDEX_MIN_LISTINGS),
+    counts: (await getFilteredCityCounts(careSearchFilter(type), 2000).catch(() => [])).filter((item) => item.count >= CITY_CARE_INDEX_MIN_LISTINGS),
   })));
   const carePages = [
     ...indexedCityCarePages,

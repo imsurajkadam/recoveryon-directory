@@ -16,12 +16,19 @@ function unique<T>(items: T[], key: (item: T) => string) {
   return items.filter((item) => !seen.has(key(item)) && Boolean(seen.add(key(item))));
 }
 
+// One national list per care type (cached for an hour and shared with cities.xml), filtered in memory.
+// Asking the database per state or per provider would multiply queries during builds.
+const NATIONAL_CITY_LIMIT = 2000;
+function nationalCityCounts(type: CityCareType) {
+  return getFilteredCityCounts(careSearchFilter(type), NATIONAL_CITY_LIMIT).catch(() => []);
+}
+
 /** The largest indexable city pages for one care type, across the country or within a state. */
 export async function topCityCareLinks(type: CityCareType, options: { state?: string; limit?: number; excludeCity?: string } = {}): Promise<DirectoryLink[]> {
   const limit = options.limit ?? 8;
-  const counts = await getFilteredCityCounts({ state: options.state, ...careSearchFilter(type) }, 80).catch(() => []);
+  const counts = await nationalCityCounts(type);
   return counts
-    .filter((item) => item.city !== options.excludeCity && isIndexedCityCarePage(item.state, item.city, type.slug, item.count))
+    .filter((item) => (!options.state || item.state === options.state) && item.city !== options.excludeCity && isIndexedCityCarePage(item.state, item.city, type.slug, item.count))
     .flatMap((item) => {
       const state = stateByCode(item.state);
       return state ? [{ href: cityCarePath(state, item.city, type.slug), title: `${type.label} in ${item.city}, ${state.code}`, detail: `${item.count.toLocaleString("en-US")} listings` }] : [];
@@ -123,8 +130,8 @@ export async function cityCareLinksForProvider(provider: Pick<Provider, "city" |
   const state = stateByCode(provider.state);
   if (!state) return [];
   const results = await Promise.all(cityCareTypes.map(async (type) => {
-    const counts = await getFilteredCityCounts({ state: state.code, ...careSearchFilter(type) }, 400).catch(() => []);
-    const match = counts.find((item) => item.city === provider.city);
+    const counts = await nationalCityCounts(type);
+    const match = counts.find((item) => item.state === state.code && item.city === provider.city);
     const count = match?.count ?? 0;
     return isIndexedCityCarePage(state.code, provider.city, type.slug, count) && count >= 3
       ? [{ href: cityCarePath(state, provider.city, type.slug), title: `${type.label} in ${provider.city}`, detail: `${count.toLocaleString("en-US")} ${type.short} listings` }]
