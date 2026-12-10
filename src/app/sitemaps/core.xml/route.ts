@@ -27,6 +27,7 @@ const staticPages = [
   ["/terms", "2026-09-28", 0.3],
   ["/compare", "2026-10-18", 0.6],
   ["/insurance", "2026-11-09", 0.8],
+  ["/research/medicaid-treatment-access", "2026-12-10", 0.7],
 ] as const;
 
 export async function GET() {
