@@ -20,13 +20,14 @@ type ProviderRow = {
   source_url: string | null; updated_at: string; evidence_score: number;
   verification_status: Provider["verificationStatus"]; is_sponsored: boolean;
   organization_location_count: number | string;
+  latitude?: number | string | null; longitude?: number | string | null;
 };
 
 const providerColumns = `id, name, slug, organization_slug, location_slug, description, address, city, state, postal_code, phone, website,
   categories, levels_of_care, insurance, license_summary, accreditation, last_verified_at,
   verification_status, is_sponsored, source_url, updated_at, featured_image_url, image_urls, treatment_types,
   therapies, amenities, specialties, insurance_details, price_range, treatment_duration, source_rating_value, source_rating_count,
-  evidence_score,
+  evidence_score, latitude, longitude,
   (select count(*) from providers organization_locations
     where organization_locations.organization_slug = providers.organization_slug
       and organization_locations.publication_status = 'published')::int as organization_location_count`;
@@ -85,6 +86,8 @@ function toProvider(row: ProviderRow): Provider {
     licenseSummary: row.license_summary, accreditation: row.accreditation || [], reportedAccreditation: [], reportedLicensing: [], sourceUrl: row.source_url, lastVerifiedAt: row.last_verified_at,
     updatedAt: row.updated_at, evidenceScore: row.evidence_score, verificationStatus: row.verification_status,
     isSponsored: row.is_sponsored,
+    latitude: row.latitude === null || row.latitude === undefined ? null : Number(row.latitude),
+    longitude: row.longitude === null || row.longitude === undefined ? null : Number(row.longitude),
   };
 }
 
