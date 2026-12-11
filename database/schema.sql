@@ -126,16 +126,23 @@ create table if not exists contact_inquiries (
 create table if not exists listing_events (
   id uuid primary key default gen_random_uuid(),
   provider_id uuid not null references providers(id) on delete cascade,
-  event_type text not null check (event_type in ('impression', 'click')),
+  event_type text not null check (event_type in ('impression', 'click', 'call', 'website', 'directions')),
   created_at timestamptz not null default now()
 );
+
+-- Contact taps on a listing (call, website, directions) are counted per listing so providers can see what we send them.
+alter table listing_events drop constraint if exists listing_events_event_type_check;
+alter table listing_events add constraint listing_events_event_type_check check (event_type in ('impression', 'click', 'call', 'website', 'directions'));
 
 create or replace view listing_event_daily as
 select
   provider_id,
   created_at::date as event_date,
   count(*) filter (where event_type = 'impression')::int as impressions,
-  count(*) filter (where event_type = 'click')::int as clicks
+  count(*) filter (where event_type = 'click')::int as clicks,
+  count(*) filter (where event_type = 'call')::int as calls,
+  count(*) filter (where event_type = 'website')::int as website_visits,
+  count(*) filter (where event_type = 'directions')::int as directions
 from listing_events
 group by provider_id, created_at::date;
 

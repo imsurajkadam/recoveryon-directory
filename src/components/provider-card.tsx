@@ -66,7 +66,7 @@ export function ProviderCard({ provider, layout = "row" }: { provider: Provider;
           {provider.sourceRatingValue !== null && provider.sourceRatingCount !== null && <span className="source-rating"><Star size={15} /> {sourceName ? `${sourceName} source rating: ${provider.sourceRatingValue.toFixed(1)} from ${provider.sourceRatingCount.toLocaleString()} ratings` : `${provider.sourceRatingValue.toFixed(1)} source rating`}</span>}
           {checkedOn && <span className="checked-line"><CalendarCheck size={15} /> Details checked {checkedOn}</span>}
         </div>
-        <div className="provider-card-actions"><ListingCta providerId={provider.id} href={href}>View profile <ArrowRight size={15} /></ListingCta>{provider.phone && <TrackedContactLink className="provider-card-call-link" href={`tel:${provider.phone}`} aria-label={`Call ${provider.name}`}><Phone size={15} /> {formatPhone(provider.phone)}</TrackedContactLink>}<TrackedContactLink className="provider-card-map-link" href={mapUrl} target="_blank" rel="noopener noreferrer nofollow"><MapPinned size={15} /> Map</TrackedContactLink></div>
+        <div className="provider-card-actions"><ListingCta providerId={provider.id} href={href}>View profile <ArrowRight size={15} /></ListingCta>{provider.phone && <TrackedContactLink className="provider-card-call-link" href={`tel:${provider.phone}`} providerId={provider.id} kind="call" aria-label={`Call ${provider.name}`}><Phone size={15} /> {formatPhone(provider.phone)}</TrackedContactLink>}<TrackedContactLink className="provider-card-map-link" href={mapUrl} providerId={provider.id} kind="directions" target="_blank" rel="noopener noreferrer nofollow"><MapPinned size={15} /> Map</TrackedContactLink></div>
       </div>
     </article>
   );

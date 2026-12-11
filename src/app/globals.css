@@ -919,3 +919,67 @@ a.button, a.button:hover { text-decoration: none; }
 .video-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
 .video-crisis-note { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); font-size: .92rem; }
 @media (max-width: 980px) { .video-split, .video-split-compact { grid-template-columns: 1fr; gap: 30px; } }
+
+/* ---------- Provider listing: key facts up top, easy to read and tap on phones (Dec 2026) ---------- */
+.provider-key-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; max-width: 880px; margin: 20px 0 0; padding: 0; }
+.provider-key-facts > div { padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.9); }
+.provider-key-facts dt { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; color: var(--ink-soft); font-size: .8rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.provider-key-facts dt svg { flex: 0 0 auto; color: var(--teal); }
+.provider-key-facts dd { margin: 0; color: var(--ink); font-size: 1.02rem; font-weight: 700; line-height: 1.45; }
+.provider-key-facts dd a { color: var(--teal-dark); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.provider-hero.is-verified .provider-key-facts > div { border-color: var(--verified-line); }
+.provider-hero.is-verified .provider-key-facts dt svg { color: var(--verified); }
+.provider-hero-actions .button { min-height: 52px; font-size: 1rem; }
+.provider-hero-actions .provider-call-main { font-size: 1.05rem; }
+.tag-group-heading { margin: 4px 0 10px; color: var(--ink); font-size: 1rem; }
+.information-tags + .tag-group-heading { margin-top: 22px; }
+
+@media (max-width: 760px) {
+  .provider-hero .breadcrumb { font-size: .9rem; }
+  .provider-hero .breadcrumb a { padding: 6px 0; }
+  .provider-hero h1 { font-size: 1.75rem; line-height: 1.2; }
+  .provider-hero p { font-size: 1.05rem; }
+  .provider-hero-status { font-size: .9rem; }
+  .provider-key-facts { grid-template-columns: 1fr; gap: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: white; }
+  .provider-key-facts > div { padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; }
+  .provider-key-facts > div:last-child { border-bottom: 0; }
+  .provider-key-facts dd { font-size: 1.08rem; }
+  .provider-hero-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .provider-hero-actions .button { min-height: 54px; }
+  .provider-hero-actions .provider-call-main { grid-column: 1 / -1; min-height: 60px; font-size: 1.15rem; }
+  .provider-hero-actions .provider-call-main + .button:last-child { grid-column: 1 / -1; }
+
+  /* One photo on phones keeps the facts near the top and skips repeated photos. */
+  .provider-gallery, .provider-gallery[class*="gallery-count-"] { grid-template-columns: 1fr; grid-auto-rows: auto; }
+  .provider-gallery .provider-gallery-image:not(:first-child) { display: none; }
+  .provider-gallery .provider-gallery-image:first-child { grid-column: auto; grid-row: auto; height: 220px; }
+  .image-attribution { font-size: .88rem; }
+
+  /* Section links wrap onto several lines instead of hiding off the side of the screen. */
+  .provider-jump .jump-links { flex-direction: column; align-items: flex-start; }
+  .provider-jump .jump-links-label { font-size: .85rem; }
+  .provider-jump .jump-links-row { flex-wrap: wrap; overflow: visible; }
+  .provider-jump .jump-links-row a { min-height: 44px; padding: 10px 16px; font-size: .95rem; }
+
+  .provider-content p, .provider-content li { font-size: 1.0625rem; line-height: 1.65; }
+  .provider-content .notice { font-size: 1rem; }
+  .provider-content .listing-section h2 { font-size: 1.45rem; line-height: 1.25; }
+  .provider-content .listing-section h3 { font-size: 1.1rem; }
+  .provider-content .section-label { font-size: .8rem; }
+  .provider-content .information-tags span { min-height: 44px; padding: 10px 14px; font-size: .95rem; }
+  .provider-content .credential-card .credential-source, .provider-content .section-caution { font-size: .98rem; }
+  .provider-content .provider-location-link strong { font-size: 1rem; }
+  .provider-content .provider-location-link small { font-size: .9rem; }
+  .provider-contact-card dt { font-size: .8rem; }
+  .provider-contact-card dd { font-size: 1.05rem; }
+  .provider-contact-card .button { width: 100%; min-height: 54px; justify-content: center; font-size: 1.05rem; }
+  .provider-contact-card .form-disclaimer { font-size: .92rem; }
+
+  .provider-mobile-bar { grid-template-columns: 1fr auto; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); }
+  .provider-mobile-bar .button { min-height: 56px; font-size: 1.1rem; white-space: nowrap; }
+  .provider-mobile-bar .button-secondary { padding-inline: 18px; }
+  body:has(.provider-mobile-bar) .site-footer { padding-bottom: 96px; }
+}
+@media (max-width: 360px) {
+  .provider-mobile-bar .button { font-size: 1rem; padding-inline: 12px; }
+}

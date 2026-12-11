@@ -1,5 +1,7 @@
 import { withQuestionMark } from "@/lib/text-question";
 import type { Provider } from "@/lib/types";
+import { formatPhone } from "@/lib/phone";
+import { providerCareLabels, providerCityLine, providerInsuranceLabels, providerStreet } from "@/lib/provider-display";
 
 export type FaqEntry = { question: string; answer: string };
 
@@ -86,9 +88,7 @@ function formatFaqList(values: string[], limit = 10): string {
 // omitted entirely when the field it answers is empty.
 export function getProviderFaqs(provider: Provider): FaqEntry[] {
   const faqs: FaqEntry[] = [];
-  const careOptions = [...provider.levelsOfCare, ...provider.treatmentTypes].filter(
-    (item, index, items) => items.indexOf(item) === index,
-  );
+  const careOptions = providerCareLabels(provider);
   if (careOptions.length) {
     faqs.push({
       question: `What levels of care does ${provider.name} offer?`,
@@ -98,12 +98,11 @@ export function getProviderFaqs(provider: Provider): FaqEntry[] {
   if (provider.insurance.length) {
     faqs.push({
       question: `What insurance does ${provider.name} accept?`,
-      answer: `${provider.name} lists ${formatFaqList(provider.insurance)} as accepted insurance. Insurance participation changes. Verify network status, authorization requirements, and expected out-of-pocket cost with both the provider and your insurer before admission.`,
+      answer: `${provider.name} lists ${formatFaqList(providerInsuranceLabels(provider))} as accepted insurance. Insurance participation changes. Verify network status, authorization requirements, and expected out-of-pocket cost with both the provider and your insurer before admission.`,
     });
   }
-  const place = [provider.address, `${provider.city}, ${provider.state}${provider.postalCode ? ` ${provider.postalCode}` : ""}`]
-    .filter(Boolean)
-    .join(", ");
+  const place = [providerStreet(provider), providerCityLine(provider)].filter(Boolean).join(", ");
+  const phone = provider.phone ? formatPhone(provider.phone) : null;
   faqs.push({
     question: `Where is ${provider.name} located?`,
     answer: `${provider.name} is located at ${place}. Use the map link on this page for directions.`,
@@ -111,12 +110,12 @@ export function getProviderFaqs(provider: Provider): FaqEntry[] {
   if (provider.phone && provider.website) {
     faqs.push({
       question: `How do I contact ${provider.name}?`,
-      answer: `You can call ${provider.name} at ${provider.phone}, or visit its official website using the link on this page.`,
+      answer: `You can call ${provider.name} at ${phone}, or visit its official website using the link on this page.`,
     });
   } else if (provider.phone) {
     faqs.push({
       question: `How do I contact ${provider.name}?`,
-      answer: `You can call ${provider.name} at ${provider.phone}.`,
+      answer: `You can call ${provider.name} at ${phone}.`,
     });
   } else if (provider.website) {
     faqs.push({
