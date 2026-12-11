@@ -1085,3 +1085,10 @@ a.button, a.button:hover { text-decoration: none; }
 .provider-content .provider-call-inline, .provider-content .provider-call-inline:hover { color: white !important; text-decoration: none !important; }
 .provider-detail-grid.is-verified .provider-call-inline { background: var(--verified); border-color: var(--verified); }
 @media (min-width: 981px) { .listing-top .provider-key-facts { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } }
+.listing-map-open { bottom: 30px; }
+.listing-media-note a, .listing-place-claim { color: var(--teal-dark); font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.listing-place-claim { margin-top: 6px; font-size: .95rem; }
+@media (max-width: 760px) {
+  .listing-map-hero { height: 290px; }
+  .listing-map-open { bottom: 46px; }
+}

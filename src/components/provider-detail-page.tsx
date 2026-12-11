@@ -98,7 +98,7 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           : hasMap
             ? <div className="listing-map-hero">
               <iframe src={osmEmbedUrl(provider.latitude as number, provider.longitude as number)} title={`Map showing where ${provider.name} is`} loading="eager" tabIndex={-1} aria-hidden="true" />
-              <div className="listing-media-note"><MapPin size={18} /> <span>No photos yet. The map shows where {provider.name} is.</span></div>
+              <div className="listing-media-note"><MapPin size={18} /> <span>No photos yet. The map shows where {provider.name} is.{!isVerified && <> <Link href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}>Add photos</Link></>}</span></div>
               <TrackedContactLink className="listing-map-open" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><MapPinned size={18} /> Open in Google Maps</TrackedContactLink>
             </div>
             : <div className="listing-place-card">
@@ -106,6 +106,7 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
               <strong>{provider.name}</strong>
               <span>{[street, cityLine].filter(Boolean).join(", ")}</span>
               <small>No photos yet</small>
+              {!isVerified && <Link className="listing-place-claim" href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}>Represent {provider.name}? Add your photos</Link>}
             </div>}
         {photos.length > 0 && <p className="image-attribution"><Images size={14} /> {photos.some((photo) => photo.unoptimized)
           ? <>Photos come from public listings for this organization and may not be current. {isVerified ? "" : <>Represent {provider.name}? <Link href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}>Claim the listing</Link> to add your own photos.</>}</>
