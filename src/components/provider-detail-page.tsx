@@ -71,7 +71,7 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
     url: absoluteUrl(path), telephone: provider.phone || undefined,
     image: provider.featuredImageUrl || undefined,
     address: {
-      "@type": "PostalAddress", streetAddress: provider.address || undefined, addressLocality: provider.city,
+      "@type": "PostalAddress", streetAddress: street || undefined, addressLocality: provider.city,
       addressRegion: provider.state, postalCode: provider.postalCode || undefined, addressCountry: "US",
     },
   };

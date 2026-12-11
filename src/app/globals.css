@@ -983,3 +983,9 @@ a.button, a.button:hover { text-decoration: none; }
 @media (max-width: 360px) {
   .provider-mobile-bar .button { font-size: 1rem; padding-inline: 12px; }
 }
+.provider-content .provider-reviews h2 { margin: 7px 0 18px; font-size: clamp(1.65rem, 3vw, 2.15rem); }
+@media (max-width: 760px) {
+  .provider-content .provider-reviews h2 { font-size: 1.45rem; line-height: 1.25; }
+  .provider-gallery-wrap .image-attribution { display: block; line-height: 1.5; }
+  .provider-gallery-wrap .image-attribution svg { display: inline; vertical-align: -2px; margin-right: 4px; }
+}
