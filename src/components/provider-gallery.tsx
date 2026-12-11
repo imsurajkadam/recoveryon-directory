@@ -50,7 +50,7 @@ export function ProviderGallery({ photos, name }: { photos: GalleryPhoto[]; name
   return <div className={`listing-gallery listing-gallery-count-${Math.min(count, 5)}`}>
     <div className="listing-gallery-track" ref={trackRef}>
       {photos.map((photo, index) => <button type="button" className="listing-gallery-item" key={photo.src} onClick={() => open(index)} aria-label={`Open photo ${index + 1} of ${count} of ${name}`}>
-        <Image src={photo.src} alt={photo.alt} fill sizes={index === 0 ? "(max-width: 760px) 100vw, 60vw" : "(max-width: 760px) 100vw, 30vw"} priority={index === 0} unoptimized={photo.unoptimized} />
+        <Image src={photo.src} alt={photo.alt} fill sizes={index === 0 ? "(max-width: 760px) 100vw, 60vw" : "(max-width: 760px) 100vw, 30vw"} priority={index === 0} loading={index === 0 ? undefined : "eager"} unoptimized={photo.unoptimized} />
       </button>)}
     </div>
     {count > 1 && <span className="listing-gallery-counter" aria-hidden="true">{current + 1} of {count}</span>}

@@ -1082,3 +1082,6 @@ a.button, a.button:hover { text-decoration: none; }
 .listing-top .image-attribution, .listing-top .verification-details p { display: block; font-size: .88rem; line-height: 1.5; }
 .listing-top .image-attribution { margin: 10px 2px 0; }
 .listing-top .image-attribution svg { display: inline; margin-right: 4px; vertical-align: -2px; }
+.provider-content .provider-call-inline, .provider-content .provider-call-inline:hover { color: white !important; text-decoration: none !important; }
+.provider-detail-grid.is-verified .provider-call-inline { background: var(--verified); border-color: var(--verified); }
+@media (min-width: 981px) { .listing-top .provider-key-facts { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); } }
