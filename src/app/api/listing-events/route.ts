@@ -6,7 +6,7 @@ export const runtime = "nodejs";
 
 const listingEventSchema = z.object({
   providerId: z.string().uuid(),
-  eventType: z.enum(["impression", "click"]),
+  eventType: z.enum(["impression", "click", "call", "website", "directions"]),
 });
 
 export async function POST(request: Request) {

@@ -1,4 +1,5 @@
 import type { Provider } from "@/lib/types";
+import { providerCareLabels, providerSpecialties, providerTherapies } from "@/lib/provider-display";
 
 type SummaryInput = Pick<Provider,
   "id" | "name" | "city" | "state" | "description" | "categories" | "levelsOfCare" | "treatmentTypes" |
@@ -65,10 +66,10 @@ function list(values: string[]) {
 export function buildProviderSummary(provider: SummaryInput): string[] {
   const seed = hash(provider.id || provider.name);
   const place = `${provider.city}, ${provider.state}`;
-  const care = unique([...provider.levelsOfCare, ...provider.treatmentTypes, ...provider.categories]).slice(0, 4);
-  const therapies = unique(provider.therapies).slice(0, 4);
-  const specialties = unique(provider.specialties).slice(0, 3);
-  const insurance = unique(provider.insurance, false).slice(0, 4);
+  const care = unique(providerCareLabels(provider)).slice(0, 4);
+  const therapies = unique(providerTherapies(provider)).slice(0, 4);
+  const specialties = unique(providerSpecialties(provider).focus).slice(0, 3);
+  const insurance = unique(provider.insurance.map((item) => item === "Private insurance" ? "private insurance" : item === "Cash or self-pay" ? "self-pay" : item), false).slice(0, 4);
   const amenities = unique(provider.amenities).slice(0, 3);
   const paragraphs: string[] = [];
 
@@ -131,7 +132,7 @@ export function buildProviderSummary(provider: SummaryInput): string[] {
 /** One-sentence blurb for listing cards. */
 export function buildProviderBlurb(provider: SummaryInput) {
   const care = unique([...provider.levelsOfCare, ...provider.treatmentTypes, ...provider.categories]).slice(0, 3);
-  const insurance = unique(provider.insurance, false).slice(0, 2);
+  const insurance = unique(provider.insurance.map((item) => item === "Private insurance" ? "private insurance" : item === "Cash or self-pay" ? "self-pay" : item), false).slice(0, 2);
   const careCopy = care.length ? `Offers ${list(care)}` : "Treatment resource";
   const insuranceCopy = insurance.length ? `; accepts ${list(insurance)}` : "";
   return `${careCopy} in ${provider.city}, ${provider.state}${insuranceCopy}.`;

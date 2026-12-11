@@ -1,3 +1,4 @@
+import { providerStreet } from "@/lib/provider-display";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
@@ -89,7 +90,7 @@ export default async function OrganizationPage({ params }: { params: Promise<{ s
       "@type": "MedicalBusiness",
       name: provider.address ? `${provider.name} (${provider.address.split(",")[0]})` : provider.name,
       url: absoluteUrl(providerPath(provider)),
-      address: { "@type": "PostalAddress", streetAddress: provider.address || undefined, addressLocality: provider.city, addressRegion: provider.state, postalCode: provider.postalCode || undefined, addressCountry: "US" },
+      address: { "@type": "PostalAddress", streetAddress: providerStreet(provider) || undefined, addressLocality: provider.city, addressRegion: provider.state, postalCode: provider.postalCode || undefined, addressCountry: "US" },
       ...(provider.phone ? { telephone: provider.phone } : {}),
     })),
   };

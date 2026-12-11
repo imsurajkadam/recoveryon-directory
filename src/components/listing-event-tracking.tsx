@@ -4,12 +4,12 @@ import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
 import { trackEvent } from "@/lib/analytics";
 
-type ListingEventType = "impression" | "click";
+export type ListingEventType = "impression" | "click" | "call" | "website" | "directions";
 
-function sendListingEvent(providerId: string, eventType: ListingEventType) {
+export function sendListingEvent(providerId: string, eventType: ListingEventType) {
   const body = JSON.stringify({ providerId, eventType });
 
-  if (eventType === "click" && navigator.sendBeacon) {
+  if (eventType !== "impression" && navigator.sendBeacon) {
     const queued = navigator.sendBeacon("/api/listing-events", new Blob([body], { type: "application/json" }));
     if (queued) return;
   }

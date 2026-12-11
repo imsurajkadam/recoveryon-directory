@@ -3,9 +3,10 @@ import { isPlaceholderImage, isSourceImage, sizedImageUrl } from "@/lib/images";
 import { cityPath, stateByCode } from "@/lib/city-pages";
 import { ProviderHelpfulLinks } from "@/components/directory-links";
 import { buildProviderSummary, hasTemplateDescription } from "@/lib/provider-summary";
+import { listWithMore, providerCareLabels, providerCityLine, providerInsuranceLabels, providerSpecialties, providerStreet, providerTherapies } from "@/lib/provider-display";
 import { VerifiedTick } from "@/components/verified-tick";
 import Link from "next/link";
-import { Award, BadgeCheck, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Star } from "lucide-react";
+import { Award, BadgeCheck, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Star, Users } from "lucide-react";
 import { JumpLinks } from "@/components/jump-links";
 import { accreditationLookups, listingAccreditation, listingLicensing } from "@/lib/credentials";
 import { formatPhone } from "@/lib/phone";
@@ -35,33 +36,42 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
   const gallery = unique(provider.isSponsored && provider.featuredImageUrl
     ? [provider.featuredImageUrl, ...provider.imageUrls]
     : provider.imageUrls).filter((image) => !isPlaceholderImage(image)).slice(0, 5);
-  const careTypes = unique([...provider.treatmentTypes, ...provider.levelsOfCare, ...provider.categories]);
+  const careTypes = providerCareLabels(provider);
+  const therapies = providerTherapies(provider);
+  const { populations, focus } = providerSpecialties(provider);
+  const insuranceLabels = providerInsuranceLabels(provider);
+  const street = providerStreet(provider);
+  const cityLine = providerCityLine(provider);
   const path = providerPath(provider);
   const isVerified = provider.verificationStatus === "provider-confirmed";
   const hasMultipleLocations = organizationProviders.length > 1;
   const sourceName = sourceDisplayName(provider.sourceUrl);
   const ratingValue = provider.sourceRatingValue;
   const ratingCount = provider.sourceRatingCount;
-  const mapQuery = [provider.address, provider.city, provider.state, provider.postalCode].filter(Boolean).join(", ");
+  const mapQuery = [street, provider.city, provider.state, provider.postalCode].filter(Boolean).join(", ");
   const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
   const faqs = getProviderFaqs(provider);
   const accreditation = listingAccreditation(provider);
   const licensing = listingLicensing(provider);
   const lookups = accreditation.all.map((name) => accreditationLookups[name]).filter(Boolean);
   const reviewedOn = provider.lastVerifiedAt ? new Date(provider.lastVerifiedAt).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : null;
-  const heroFacts = [
-    careTypes[0] && { icon: <Layers3 size={15} />, text: careTypes[0] },
-    accreditation.all.length > 0 && { icon: <Award size={15} />, text: `${accreditation.confirmed ? "Accredited:" : "Reports accreditation:"} ${accreditation.all.slice(0, 2).join(", ")}` },
-    provider.insurance.length > 0 && { icon: <ShieldCheck size={15} />, text: `${provider.insurance.length} insurance or payment ${provider.insurance.length === 1 ? "option" : "options"} listed` },
-    ratingValue !== null && ratingCount !== null && ratingCount > 0 && { icon: <Star size={15} />, text: `${ratingValue.toFixed(1)} from ${ratingCount.toLocaleString("en-US")} ${sourceName ? `${sourceName} ` : ""}ratings` },
-    reviewedOn && { icon: <CalendarCheck size={15} />, text: `Details checked ${reviewedOn}` },
-  ].filter((fact): fact is { icon: React.JSX.Element; text: string } => Boolean(fact));
+  const careShown = listWithMore(careTypes, 3);
+  const insuranceShown = listWithMore(insuranceLabels, 3);
+  // The facts people decide on, named in full at the top of the page: what care, which insurance, who it serves.
+  const keyFacts: Array<{ icon: React.JSX.Element; label: string; value: string; more?: { count: number; href: string } }> = [
+    careTypes.length > 0 ? { icon: <Layers3 size={20} />, label: "Care offered", value: careShown.shown.join(", "), more: careShown.more ? { count: careShown.more, href: "#care" } : undefined } : null,
+    { icon: <ShieldCheck size={20} />, label: "Insurance", value: insuranceLabels.length ? insuranceShown.shown.join(", ") : "Not listed. Ask when you call.", more: insuranceShown.more ? { count: insuranceShown.more, href: "#payment" } : undefined },
+    populations.length > 0 ? { icon: <Users size={20} />, label: "Serves", value: populations.join(", ") } : null,
+    ratingValue !== null && ratingCount !== null && ratingCount > 0 ? { icon: <Star size={20} />, label: "Rating", value: `${ratingValue.toFixed(1)} out of 5 from ${ratingCount.toLocaleString("en-US")} ${sourceName ? `${sourceName} ` : ""}reviews` } : null,
+    accreditation.all.length > 0 ? { icon: <Award size={20} />, label: accreditation.confirmed ? "Accredited" : "Reports accreditation", value: accreditation.all.slice(0, 2).join(", ") } : null,
+    reviewedOn ? { icon: <CalendarCheck size={20} />, label: "Details checked", value: reviewedOn } : null,
+  ].filter((fact): fact is NonNullable<typeof fact> => Boolean(fact));
   const jsonLd = {
     "@context": "https://schema.org", "@type": "MedicalBusiness", name: provider.name,
     url: absoluteUrl(path), telephone: provider.phone || undefined,
     image: provider.featuredImageUrl || undefined,
     address: {
-      "@type": "PostalAddress", streetAddress: provider.address || undefined, addressLocality: provider.city,
+      "@type": "PostalAddress", streetAddress: street || undefined, addressLocality: provider.city,
       addressRegion: provider.state, postalCode: provider.postalCode || undefined, addressCountry: "US",
     },
   };
@@ -81,11 +91,14 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           </div>
         </details>
       </div>
-      {heroFacts.length > 0 && <ul className="provider-hero-facts">{heroFacts.map((fact) => <li key={fact.text}>{fact.icon}<span>{fact.text}</span></li>)}</ul>}
+      <dl className="provider-key-facts">{keyFacts.map((fact) => <div key={fact.label}>
+        <dt>{fact.icon}{fact.label}</dt>
+        <dd>{fact.value}{fact.more ? <> <a href={fact.more.href}>and {fact.more.count} more</a></> : null}</dd>
+      </div>)}</dl>
       <div className="provider-hero-actions">
-        {provider.phone && <TrackedContactLink className="button" href={`tel:${provider.phone}`}><Phone size={17} /> Call {formatPhone(provider.phone)}</TrackedContactLink>}
-        {provider.website && <TrackedContactLink className="button button-secondary" href={provider.website} rel="noopener noreferrer nofollow" target="_blank"><Globe size={17} /> Official website</TrackedContactLink>}
-        <TrackedContactLink className="button button-secondary" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank"><MapPinned size={17} /> Directions</TrackedContactLink>
+        {provider.phone && <TrackedContactLink className="button provider-call-main" href={`tel:${provider.phone}`} providerId={provider.id} kind="call"><Phone size={20} /> Call {formatPhone(provider.phone)}</TrackedContactLink>}
+        {provider.website && <TrackedContactLink className="button button-secondary" href={provider.website} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="website"><Globe size={18} /> Website</TrackedContactLink>}
+        <TrackedContactLink className="button button-secondary" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><MapPinned size={18} /> Directions</TrackedContactLink>
       </div>
     </div></section>
 
@@ -107,7 +120,7 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
       { href: "#credentials", label: "Licensing and accreditation" },
       { href: "#care", label: "Care options" },
       { href: "#payment", label: "Insurance and cost" },
-      { href: "#amenities", label: "Amenities" },
+      ...(provider.amenities.length ? [{ href: "#amenities", label: "Amenities" }] : []),
       ...(faqs.length ? [{ href: "#faqs", label: "FAQs" }] : []),
       { href: "#contact", label: "Contact" },
     ]} /></div>
@@ -137,11 +150,9 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
         <section className="listing-section" id="overview">
           <span className="section-label">Overview</span><h2>About {provider.name}</h2>
           {hasTemplateDescription(provider) ? buildProviderSummary(provider).map((paragraph, index) => <p className={index === 0 ? "listing-lead" : "listing-summary"} key={index}>{paragraph}</p>) : <p className="listing-lead">{provider.description}</p>}
-          {(provider.priceRange || provider.treatmentDuration || provider.sourceRatingValue !== null || careTypes.length > 0) && <div className="quick-facts">
-            {careTypes.length > 0 && <div><Layers3 /><span>Primary type</span><strong>{careTypes[0]}</strong></div>}
+          {(provider.priceRange || provider.treatmentDuration) && <div className="quick-facts">
             {provider.treatmentDuration && <div><Clock3 /><span>Typical duration</span><strong>{provider.treatmentDuration}</strong></div>}
             {provider.priceRange && <div><DollarSign /><span>Source price information</span><strong>{provider.priceRange}</strong></div>}
-            {ratingValue !== null && ratingCount !== null && <div><Star /><span>{sourceName ? `${sourceName} source rating` : "Source rating"}</span><strong>{ratingValue.toFixed(1)} from {ratingCount.toLocaleString()} ratings</strong></div>}
           </div>}
         </section>
 
@@ -172,26 +183,28 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           {careTypes.length ? <InformationTags items={careTypes} /> : <p>No treatment types are listed in the available source data. Ask the organization which levels of care it currently provides.</p>}
         </section>
 
-        <section className="listing-section">
+        {therapies.length > 0 && <section className="listing-section">
           <span className="section-label">Clinical approaches</span><h2>Therapies and services</h2>
-          {provider.therapies.length ? <InformationTags items={provider.therapies} /> : <p>No specific therapies are listed. Confirm the clinical team, treatment methods, and program schedule directly.</p>}
-        </section>
+          <InformationTags items={therapies} />
+        </section>}
 
         <section className="listing-section" id="payment">
           <span className="section-label">Payment</span><h2>Accepted insurance and payment options</h2>
-          {provider.insurance.length ? <InformationTags items={provider.insurance} /> : <p>No accepted insurance partners are named in the available source data.</p>}
+          {insuranceLabels.length ? <InformationTags items={insuranceLabels} /> : <p>No accepted insurance is named in the available source data. Ask about your plan when you call.</p>}
           {provider.insuranceDetails && <p className="source-detail">Source information: {provider.insuranceDetails}</p>}
           {provider.priceRange && <p className="price-estimate"><DollarSign size={16} /> <strong>Estimated cost:</strong> {provider.priceRange} <span className="estimate-note">(estimate, verify directly)</span></p>}
           <p className="section-caution">Insurance participation changes. Verify network status, authorization requirements, and expected out-of-pocket cost with both the provider and insurer.</p>
         </section>
 
-        <section className="listing-section" id="amenities">
+        {provider.amenities.length > 0 && <section className="listing-section" id="amenities">
           <span className="section-label">Environment</span><h2>Amenities and facility features</h2>
-          {provider.amenities.length ? <InformationTags items={provider.amenities} /> : <p>No specific amenities are mentioned in the available source data. Ask about rooms, meals, accessibility, recreation, technology policies, and transportation.</p>}
-        </section>
+          <InformationTags items={unique(provider.amenities)} />
+        </section>}
 
-        {provider.specialties.length > 0 && <section className="listing-section">
-          <span className="section-label">Program focus</span><h2>Specialties and populations served</h2><InformationTags items={provider.specialties} />
+        {(populations.length > 0 || focus.length > 0) && <section className="listing-section">
+          <span className="section-label">Program focus</span><h2>Who it serves and what it focuses on</h2>
+          {populations.length > 0 && <><h3 className="tag-group-heading">Serves</h3><InformationTags items={populations} /></>}
+          {focus.length > 0 && <><h3 className="tag-group-heading">Focus areas</h3><InformationTags items={focus} /></>}
         </section>}
 
         <ProviderReviews providerId={provider.id} providerName={provider.name} />
@@ -206,7 +219,7 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           <p>Compare other published providers in the same area. Confirm services, licensing, insurance, and availability directly with each provider.</p>
           <div className="provider-location-grid">
             {nearbyProviders.map((nearby) => {
-              const primaryType = unique([...nearby.treatmentTypes, ...nearby.levelsOfCare, ...nearby.categories])[0];
+              const primaryType = providerCareLabels(nearby)[0];
               return <Link className="provider-location-link" href={providerPath(nearby)} key={nearby.id} prefetch={false}><MapPin size={18} /><span><strong>{nearby.name}</strong><small>{nearby.city}, {nearby.state}{primaryType ? ` - ${primaryType}` : ""}</small></span></Link>;
             })}
           </div>
@@ -234,22 +247,22 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
 
       <aside id="contact" className={`detail-sidebar provider-contact-card${provider.verificationStatus === "provider-confirmed" ? " is-claimed" : ""}`}>
         <h2>Contact information</h2><dl>
-          <dt>Location</dt><dd>{provider.address && <>{provider.address}<br /></>}{provider.city}, {provider.state} {provider.postalCode}</dd>
-          <dt>Map</dt><dd><TrackedContactLink href={mapUrl} rel="noopener noreferrer nofollow" target="_blank"><MapPinned size={15} /> View map and directions</TrackedContactLink></dd>
-          {provider.phone && <><dt>Phone</dt><dd><TrackedContactLink href={`tel:${provider.phone}`}><Phone size={15} /> {formatPhone(provider.phone)}</TrackedContactLink></dd></>}
-          {provider.website && <><dt>Official website</dt><dd><TrackedContactLink href={provider.website} rel="noopener noreferrer nofollow" target="_blank">Visit website <ExternalLink size={14} /></TrackedContactLink></dd></>}
+          <dt>Location</dt><dd>{street && <>{street}<br /></>}{cityLine}</dd>
+          <dt>Map</dt><dd><TrackedContactLink href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><MapPinned size={15} /> View map and directions</TrackedContactLink></dd>
+          {provider.phone && <><dt>Phone</dt><dd><TrackedContactLink href={`tel:${provider.phone}`} providerId={provider.id} kind="call"><Phone size={15} /> {formatPhone(provider.phone)}</TrackedContactLink></dd></>}
+          {provider.website && <><dt>Official website</dt><dd><TrackedContactLink href={provider.website} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="website">Visit website <ExternalLink size={14} /></TrackedContactLink></dd></>}
           {provider.sourceUrl && <><dt>Public source</dt><dd><a href={provider.sourceUrl} rel="noopener noreferrer nofollow" target="_blank">View source record <ExternalLink size={14} /></a></dd></>}
           <dt>Listing status</dt><dd className="listing-status">{isVerified ? <VerifiedTick size={16} /> : <BadgeCheck size={15} />} {verificationLabels[provider.verificationStatus]}</dd>
           <dt>Last reviewed</dt><dd>{provider.lastVerifiedAt ? new Date(provider.lastVerifiedAt).toLocaleDateString("en-US", { dateStyle: "medium" }) : "Not independently reviewed"}</dd>
         </dl>
-        {provider.phone && <TrackedContactLink className="button provider-call-button" href={`tel:${provider.phone}`}><Phone size={17} /> Call organization</TrackedContactLink>}
+        {provider.phone && <TrackedContactLink className="button provider-call-button" href={`tel:${provider.phone}`} providerId={provider.id} kind="call"><Phone size={17} /> Call organization</TrackedContactLink>}
         {provider.verificationStatus !== "provider-confirmed" && <Link className="button button-secondary provider-claim-button" href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}><BadgeCheck size={17} /> Claim this listing</Link>}
         <p className="form-disclaimer">TreatmentLane does not recommend or guarantee any provider. In an emergency, call 911 or 988.</p>
       </aside>
     </div>
     {provider.phone && <div className="provider-mobile-bar">
-      <TrackedContactLink className="button" href={`tel:${provider.phone}`}><Phone size={17} /> Call</TrackedContactLink>
-      <TrackedContactLink className="button button-secondary" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank"><MapPinned size={17} /> Directions</TrackedContactLink>
+      <TrackedContactLink className="button" href={`tel:${provider.phone}`} providerId={provider.id} kind="call" aria-label={`Call ${provider.name} at ${formatPhone(provider.phone)}`}><Phone size={20} /> Call {formatPhone(provider.phone)}</TrackedContactLink>
+      <TrackedContactLink className="button button-secondary" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><MapPinned size={20} /> Map</TrackedContactLink>
     </div>}
   </>;
 }
