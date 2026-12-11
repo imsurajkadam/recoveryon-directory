@@ -1,12 +1,13 @@
-import Image from "next/image";
 import { isPlaceholderImage, isSourceImage, sizedImageUrl } from "@/lib/images";
 import { cityPath, stateByCode } from "@/lib/city-pages";
 import { ProviderHelpfulLinks } from "@/components/directory-links";
+import { ProviderGallery, type GalleryPhoto } from "@/components/provider-gallery";
+import { careExpectations, questionsToAsk } from "@/lib/care-expectations";
 import { buildProviderSummary, hasTemplateDescription } from "@/lib/provider-summary";
-import { listWithMore, providerCareLabels, providerCityLine, providerInsuranceLabels, providerSpecialties, providerStreet, providerTherapies } from "@/lib/provider-display";
+import { listWithMore, osmEmbedUrl, providerCareLabels, providerCityLine, providerInsuranceLabels, providerSpecialties, providerStreet, providerTherapies } from "@/lib/provider-display";
 import { VerifiedTick } from "@/components/verified-tick";
 import Link from "next/link";
-import { Award, BadgeCheck, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Star, Users } from "lucide-react";
+import { Award, BadgeCheck, Building2, ClipboardList, Navigation, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Star, Users } from "lucide-react";
 import { JumpLinks } from "@/components/jump-links";
 import { accreditationLookups, listingAccreditation, listingLicensing } from "@/lib/credentials";
 import { formatPhone } from "@/lib/phone";
@@ -55,6 +56,15 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
   const licensing = listingLicensing(provider);
   const lookups = accreditation.all.map((name) => accreditationLookups[name]).filter(Boolean);
   const reviewedOn = provider.lastVerifiedAt ? new Date(provider.lastVerifiedAt).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) : null;
+  const photos: GalleryPhoto[] = gallery.map((image, index) => ({
+    src: sizedImageUrl(image, index === 0 ? 1400 : 800, index === 0 ? 900 : 520),
+    large: sizedImageUrl(image, 1800, 1200),
+    alt: `${provider.name}${index ? ` photo ${index + 1}` : ""}`,
+    unoptimized: isSourceImage(image),
+  }));
+  const hasMap = typeof provider.latitude === "number" && typeof provider.longitude === "number" && Number.isFinite(provider.latitude) && Number.isFinite(provider.longitude);
+  const expectations = careExpectations(provider);
+  const questions = questionsToAsk(provider);
   const careShown = listWithMore(careTypes, 3);
   const insuranceShown = listWithMore(insuranceLabels, 3);
   // The facts people decide on, named in full at the top of the page: what care, which insurance, who it serves.
@@ -62,7 +72,6 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
     careTypes.length > 0 ? { icon: <Layers3 size={20} />, label: "Care offered", value: careShown.shown.join(", "), more: careShown.more ? { count: careShown.more, href: "#care" } : undefined } : null,
     { icon: <ShieldCheck size={20} />, label: "Insurance", value: insuranceLabels.length ? insuranceShown.shown.join(", ") : "Not listed. Ask when you call.", more: insuranceShown.more ? { count: insuranceShown.more, href: "#payment" } : undefined },
     populations.length > 0 ? { icon: <Users size={20} />, label: "Serves", value: populations.join(", ") } : null,
-    ratingValue !== null && ratingCount !== null && ratingCount > 0 ? { icon: <Star size={20} />, label: "Rating", value: `${ratingValue.toFixed(1)} out of 5 from ${ratingCount.toLocaleString("en-US")} ${sourceName ? `${sourceName} ` : ""}reviews` } : null,
     accreditation.all.length > 0 ? { icon: <Award size={20} />, label: accreditation.confirmed ? "Accredited" : "Reports accreditation", value: accreditation.all.slice(0, 2).join(", ") } : null,
     reviewedOn ? { icon: <CalendarCheck size={20} />, label: "Details checked", value: reviewedOn } : null,
   ].filter((fact): fact is NonNullable<typeof fact> => Boolean(fact));
@@ -79,18 +88,46 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
   return <>
     <JsonLd data={jsonLd} />
     {faqs.length ? <JsonLd data={buildFaqPageJsonLd(faqs)} /> : null}
-    <section className={`provider-hero${isVerified ? " is-verified" : ""}`}><div className="shell">
-      <div className="breadcrumb"><Link href="/directory" prefetch={false}>Directory</Link><span>/</span>{hasMultipleLocations ? <><Link href={`/providers/${provider.organizationSlug}`} prefetch={false}>{provider.name} locations</Link><span>/</span><span>{provider.city}</span></> : <span>{provider.name}</span>}</div>
-      <div className="provider-hero-copy">
-        <div>{provider.isSponsored && <span className="kicker plain">Featured listing</span>}{isVerified && <span className="kicker verified-kicker"><VerifiedTick size={16} /> TreatmentLane Verified provider</span>}<h1>{provider.name}{isVerified && <VerifiedTick size={40} className="verified-tick-title" />}</h1><p><MapPin size={18} /> {provider.city}, {provider.state}</p></div>
-        <details className={`provider-hero-status verification-badge${provider.verificationStatus === "provider-confirmed" || provider.verificationStatus === "independently-reviewed" ? " is-confirmed" : ""}${provider.verificationStatus === "provider-confirmed" ? " is-claimed" : ""}${provider.verificationStatus === "data-verified" ? " is-data-verified" : ""}`}>
-          <summary>{isVerified ? <VerifiedTick size={20} /> : provider.verificationStatus === "data-verified" ? <ShieldCheck size={18} /> : <BadgeCheck size={18} />} {verificationLabels[provider.verificationStatus]}</summary>
-          <div className="verification-details">
-            <p><strong>What this means:</strong> {provider.verificationStatus === "independently-reviewed" ? "Our team independently verified this listing's details against primary sources." : provider.verificationStatus === "provider-confirmed" ? "This provider claimed its listing and confirmed these details directly with TreatmentLane." : provider.verificationStatus === "data-verified" ? `We checked this listing's address and phone number against the provider's official website${reviewedOn ? ` in ${reviewedOn}` : ""}. The provider has not claimed the listing.` : "This listing is compiled from public source data and has not yet been independently verified."}</p>
-            <p><Link href="/how-we-verify" prefetch={false}>Read our verification standards</Link></p>
-          </div>
-        </details>
+    <section className={`provider-hero listing-top${isVerified ? " is-verified" : ""}`}><div className="shell">
+      <div className="breadcrumb listing-breadcrumb"><Link href="/directory" prefetch={false}>Directory</Link><span>/</span>{hasMultipleLocations ? <><Link href={`/providers/${provider.organizationSlug}`} prefetch={false}>{provider.name} locations</Link><span>/</span><span>{provider.city}</span></> : <span>{provider.name}</span>}</div>
+
+      {/* Photos first: people recognize a place by its pictures before they read about it. */}
+      <div className="listing-media">
+        {photos.length > 0
+          ? <ProviderGallery photos={photos} name={provider.name} />
+          : hasMap
+            ? <div className="listing-map-hero">
+              <iframe src={osmEmbedUrl(provider.latitude as number, provider.longitude as number)} title={`Map showing where ${provider.name} is`} loading="eager" tabIndex={-1} aria-hidden="true" />
+              <div className="listing-media-note"><MapPin size={18} /> <span>No photos yet. The map shows where {provider.name} is.</span></div>
+              <TrackedContactLink className="listing-map-open" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><MapPinned size={18} /> Open in Google Maps</TrackedContactLink>
+            </div>
+            : <div className="listing-place-card">
+              <span className="listing-place-icon"><Building2 size={34} /></span>
+              <strong>{provider.name}</strong>
+              <span>{[street, cityLine].filter(Boolean).join(", ")}</span>
+              <small>No photos yet</small>
+            </div>}
+        {photos.length > 0 && <p className="image-attribution"><Images size={14} /> {photos.some((photo) => photo.unoptimized)
+          ? <>Photos come from public listings for this organization and may not be current. {isVerified ? "" : <>Represent {provider.name}? <Link href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}>Claim the listing</Link> to add your own photos.</>}</>
+          : <>Photos are hosted by TreatmentLane and may have been supplied by the organization.</>}</p>}
       </div>
+
+      <div className="listing-heading">
+        <div className="listing-badges">
+          {provider.isSponsored && <span className="kicker plain">Featured listing</span>}
+          <details className={`listing-status-badge${isVerified ? " is-verified" : ""}${provider.verificationStatus === "data-verified" || provider.verificationStatus === "independently-reviewed" ? " is-checked" : ""}`}>
+            <summary>{isVerified ? <VerifiedTick size={18} /> : provider.verificationStatus === "data-verified" ? <ShieldCheck size={17} /> : <BadgeCheck size={17} />} {isVerified ? "TreatmentLane Verified provider" : verificationLabels[provider.verificationStatus]}</summary>
+            <div className="verification-details">
+              <p><strong>What this means:</strong> {provider.verificationStatus === "independently-reviewed" ? "Our team independently verified this listing's details against primary sources." : provider.verificationStatus === "provider-confirmed" ? "This provider claimed its listing and confirmed these details directly with TreatmentLane." : provider.verificationStatus === "data-verified" ? `We checked this listing's address and phone number against the provider's official website${reviewedOn ? ` in ${reviewedOn}` : ""}. The provider has not claimed the listing.` : "This listing is compiled from public source data and has not yet been independently verified."}</p>
+              <p><Link href="/how-we-verify" prefetch={false}>Read our verification standards</Link></p>
+            </div>
+          </details>
+        </div>
+        <h1>{provider.name}{isVerified && <VerifiedTick size={34} className="verified-tick-title" />}</h1>
+        <p className="listing-place"><MapPin size={18} /> {provider.city}, {provider.state}</p>
+        {ratingValue !== null && ratingCount !== null && ratingCount > 0 && <p className="listing-rating"><Star size={18} fill="currentColor" /> <strong>{ratingValue.toFixed(1)}</strong> <span>from {ratingCount.toLocaleString("en-US")} {sourceName ? `${sourceName} ` : ""}reviews</span></p>}
+      </div>
+
       <dl className="provider-key-facts">{keyFacts.map((fact) => <div key={fact.label}>
         <dt>{fact.icon}{fact.label}</dt>
         <dd>{fact.value}{fact.more ? <> <a href={fact.more.href}>and {fact.more.count} more</a></> : null}</dd>
@@ -104,22 +141,13 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
 
     {provider.verificationStatus === "provider-confirmed" && <section className="shell"><div className="claimed-banner"><VerifiedTick size={30} /><p><strong>TreatmentLane Verified.</strong> This listing has been claimed by {provider.name}. The provider confirmed their details directly with TreatmentLane{provider.lastVerifiedAt ? ` on ${new Date(provider.lastVerifiedAt).toLocaleDateString("en-US", { dateStyle: "long" })}` : ""}, so the contact details on this page are the ones they asked us to show.</p></div></section>}
 
-    {gallery.length > 0 && <section className="shell provider-gallery-wrap">
-      <div className={`provider-gallery gallery-count-${Math.min(gallery.length, 5)}`}>
-        {gallery.map((image, index) => <div className="provider-gallery-image" key={image}>
-          <Image src={sizedImageUrl(image, index === 0 ? 1400 : 700, index === 0 ? 900 : 450)} alt={`${provider.name} facility${index ? ` photo ${index + 1}` : ""}`} fill sizes={index === 0 ? "(max-width: 760px) 100vw, 65vw" : "(max-width: 760px) 50vw, 25vw"} priority={index === 0} unoptimized={isSourceImage(image)} />
-        </div>)}
-      </div>
-      <p className="image-attribution"><Images size={14} /> {gallery.some(isSourceImage)
-        ? <>Photos come from public listings for this organization and may not be current. {isVerified ? "" : <>Represent {provider.name}? <Link href={`/providers/apply?provider=${encodeURIComponent(path)}`} prefetch={false}>Claim the listing</Link> to add your own photos.</>}</>
-        : <>Photos are hosted by TreatmentLane and may have been supplied by the organization. Confirm that photos are current before making a decision.</>}</p>
-    </section>}
-
     <div className="shell provider-jump"><JumpLinks label="On this page" links={[
       { href: "#overview", label: "Overview" },
-      { href: "#credentials", label: "Licensing and accreditation" },
       { href: "#care", label: "Care options" },
       { href: "#payment", label: "Insurance and cost" },
+      { href: "#questions", label: "Questions to ask" },
+      { href: "#credentials", label: "Licensing" },
+      { href: "#location", label: "Getting there" },
       ...(provider.amenities.length ? [{ href: "#amenities", label: "Amenities" }] : []),
       ...(faqs.length ? [{ href: "#faqs", label: "FAQs" }] : []),
       { href: "#contact", label: "Contact" },
@@ -183,6 +211,17 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           {careTypes.length ? <InformationTags items={careTypes} /> : <p>No treatment types are listed in the available source data. Ask the organization which levels of care it currently provides.</p>}
         </section>
 
+        {expectations.length > 0 && <section className="listing-section" id="expect">
+          <span className="section-label">What to expect</span><h2>What these kinds of care are like</h2>
+          <div className="expect-grid">{expectations.map((item) => <article className="expect-card" key={item.title}>
+            <h3>{item.title}</h3>
+            <p>{item.what}</p>
+            <p className="expect-time"><Clock3 size={17} /> {item.time}</p>
+            {item.href && <Link className="text-link" href={item.href} prefetch={false}>Learn more about {item.title.replace(/ \(.*\)$/, "").toLowerCase()}</Link>}
+          </article>)}</div>
+          <p className="section-caution">These are typical figures. Ask {provider.name} for its own schedule and length of stay.</p>
+        </section>}
+
         {therapies.length > 0 && <section className="listing-section">
           <span className="section-label">Clinical approaches</span><h2>Therapies and services</h2>
           <InformationTags items={therapies} />
@@ -196,6 +235,12 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           <p className="section-caution">Insurance participation changes. Verify network status, authorization requirements, and expected out-of-pocket cost with both the provider and insurer.</p>
         </section>
 
+        <section className="listing-section" id="questions">
+          <span className="section-label">Before you call</span><h2>Questions to ask {provider.name}</h2>
+          <ol className="call-questions">{questions.map((question) => <li key={question}><ClipboardList size={19} /><span>{question}</span></li>)}</ol>
+          {provider.phone && <TrackedContactLink className="button provider-call-inline" href={`tel:${provider.phone}`} providerId={provider.id} kind="call"><Phone size={19} /> Call {formatPhone(provider.phone)}</TrackedContactLink>}
+        </section>
+
         {provider.amenities.length > 0 && <section className="listing-section" id="amenities">
           <span className="section-label">Environment</span><h2>Amenities and facility features</h2>
           <InformationTags items={unique(provider.amenities)} />
@@ -206,6 +251,15 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           {populations.length > 0 && <><h3 className="tag-group-heading">Serves</h3><InformationTags items={populations} /></>}
           {focus.length > 0 && <><h3 className="tag-group-heading">Focus areas</h3><InformationTags items={focus} /></>}
         </section>}
+
+        <section className="listing-section" id="location">
+          <span className="section-label">Getting there</span><h2>Where {provider.name} is</h2>
+          <p className="listing-address"><MapPin size={19} /> <span>{street && <>{street}<br /></>}{cityLine}</span></p>
+          {hasMap && photos.length > 0 && <div className="listing-map-inline">
+            <iframe src={osmEmbedUrl(provider.latitude as number, provider.longitude as number)} title={`Map showing where ${provider.name} is`} loading="lazy" tabIndex={-1} aria-hidden="true" />
+          </div>}
+          <TrackedContactLink className="button button-secondary listing-directions" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><Navigation size={18} /> Get directions</TrackedContactLink>
+        </section>
 
         <ProviderReviews providerId={provider.id} providerName={provider.name} />
 

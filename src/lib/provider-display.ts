@@ -52,6 +52,11 @@ function dedupe(labels: Array<Label | null>) {
   return result;
 }
 
+/** Care types with their stable keys (detox, residential, iop and so on), merged and in source order. */
+export function providerCareItems(provider: Pick<Provider, "treatmentTypes" | "levelsOfCare" | "categories">) {
+  return dedupe([...provider.treatmentTypes, ...provider.levelsOfCare, ...provider.categories].map(careLabel));
+}
+
 /** Care types and levels of care, merged across all three source fields, one plain label each. */
 export function providerCareLabels(provider: Pick<Provider, "treatmentTypes" | "levelsOfCare" | "categories">) {
   return dedupe([...provider.treatmentTypes, ...provider.levelsOfCare, ...provider.categories].map(careLabel)).map((item) => item.label);
@@ -134,4 +139,12 @@ export function listWithMore(items: string[], max: number) {
   const shown = items.slice(0, max);
   const more = items.length - shown.length;
   return { shown, more };
+}
+
+/** A small OpenStreetMap view around the listing, for the map shown when there are no photos and in "Getting there". */
+export function osmEmbedUrl(latitude: number, longitude: number) {
+  const dLat = 0.004;
+  const dLon = 0.007;
+  const bbox = [longitude - dLon, latitude - dLat, longitude + dLon, latitude + dLat].map((value) => value.toFixed(5)).join(",");
+  return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${latitude.toFixed(5)},${longitude.toFixed(5)}`;
 }

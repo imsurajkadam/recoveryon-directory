@@ -38,4 +38,7 @@ export type Provider = {
   updatedAt: string;
   verificationStatus: "listed" | "data-verified" | "provider-confirmed" | "independently-reviewed";
   isSponsored: boolean;
+  /** Map position from the source record, when known. */
+  latitude?: number | null;
+  longitude?: number | null;
 };
