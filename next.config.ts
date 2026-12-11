@@ -20,6 +20,11 @@ const regroupedProviderPaths: Array<[string, string]> = [
   ["prairiecare-maplewood", "prairiecare/maplewood"],
   ["prairiecare-rochester", "prairiecare/rochester"],
   ["prairiecare-woodbury", "prairiecare/woodbury"],
+  // ICGH (Integrated Care for Greater Health, formerly Integrated Care of Greater Hickory), regrouped Dec 2026
+  ["integrated-care-of-greater-hickory-icgh-gastoina", "integrated-care-of-greater-hickory/gastonia"],
+  ["integrated-care-of-greater-hickory-icgh-lincolnton", "integrated-care-of-greater-hickory/lincolnton"],
+  ["integrated-care-of-greater-hickory-icgh-shelby", "integrated-care-of-greater-hickory/shelby"],
+  ["integrated-care-of-greater-hickory-icgh-statesville", "integrated-care-of-greater-hickory/statesville"],
 ];
 
 const nextConfig: NextConfig = {
