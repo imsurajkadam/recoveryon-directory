@@ -105,11 +105,13 @@ export function providerSpecialties(provider: Pick<Provider, "specialties">) {
   return { populations, focus };
 }
 
-/** Plain insurance names, public programs and named plans first, self-pay last. */
+/** Plain insurance names: named plans and public programs first, general private insurance and self-pay last. */
 export function providerInsuranceLabels(provider: Pick<Provider, "insurance">) {
   const labels = provider.insurance.map((item) => item === "Cash or self-pay" ? "Self-pay" : item.trim()).filter(Boolean);
   const unique = labels.filter((item, index) => labels.findIndex((other) => other.toLowerCase() === item.toLowerCase()) === index);
-  return [...unique.filter((item) => item !== "Self-pay"), ...unique.filter((item) => item === "Self-pay")];
+  // Named plans and programs first; the general "Private insurance" and "Self-pay" go last.
+  const rank = (item: string) => item === "Self-pay" ? 2 : item === "Private insurance" ? 1 : 0;
+  return unique.map((item, index) => ({ item, index })).sort((a, b) => rank(a.item) - rank(b.item) || a.index - b.index).map(({ item }) => item);
 }
 
 /**
