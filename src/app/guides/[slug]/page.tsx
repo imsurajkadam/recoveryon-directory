@@ -9,6 +9,7 @@ import { GuideDirectoryLinks } from "@/components/directory-links";
 import { relatedGuidesFor } from "@/lib/internal-links";
 import { blockText, getPublishedArticleBySlug, type ArticleBlock, type ArticleSource } from "@/lib/articles";
 import { guides } from "@/lib/content";
+import { guideSeo } from "@/lib/guide-seo";
 import { ArrowRight } from "lucide-react";
 import { CareLadder, IllustratedHero, StepsDiagram } from "@/components/illustrations";
 import { insuranceSteps, listingSteps } from "@/lib/care-facts";
@@ -28,7 +29,20 @@ const editorialAuthor = (name: string) => ({ "@type": "Organization", name, url:
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const guide = guides.find((item) => item.slug === slug);
-  if (guide) return { title: withQuestionMark(guide.title), description: guide.description, alternates: { canonical: `/guides/${guide.slug}` }, openGraph: { type: "article", url: absoluteUrl(`/guides/${guide.slug}`), siteName: SITE_NAME, title: withQuestionMark(guide.title), description: guide.description, modifiedTime: guide.reviewedOn }, twitter: { card: "summary_large_image", title: withQuestionMark(guide.title), description: guide.description } };
+  if (guide) {
+    const seo = guideSeo[guide.slug];
+    const seoTitle = seo ? withQuestionMark(seo.title) : withQuestionMark(guide.title);
+    const seoDescription = seo?.description ?? guide.description;
+    return {
+      // Search titles in guide-seo.ts fit results (max 60 characters), so the site-name suffix is skipped for them.
+      title: seo ? { absolute: seoTitle } : seoTitle,
+      description: seoDescription,
+      alternates: { canonical: `/guides/${guide.slug}` },
+      robots: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 },
+      openGraph: { type: "article", url: absoluteUrl(`/guides/${guide.slug}`), siteName: SITE_NAME, title: seoTitle, description: seoDescription, modifiedTime: guide.reviewedOn },
+      twitter: { card: "summary_large_image", title: seoTitle, description: seoDescription },
+    };
+  }
   const article = await getPublishedArticleBySlug(slug);
   if (!article) return {};
   const image = article.heroImageUrl || (article.hasThumbnail ? absoluteUrl(`/api/content/articles/${article.id}/thumbnail`) : undefined);
@@ -171,7 +185,7 @@ export default async function GuidePage({ params }: { params: Promise<{ slug: st
   const { slug } = await params;
   const guide = guides.find((item) => item.slug === slug);
   if (guide) {
-    const jsonLd = { "@context": "https://schema.org", "@type": "Article", headline: withQuestionMark(guide.title), description: guide.description, dateModified: guide.reviewedOn, author: editorialAuthor("TreatmentLane Editorial Team"), publisher, inLanguage: "en-US", mainEntityOfPage: absoluteUrl(`/guides/${guide.slug}`) };
+    const jsonLd = { "@context": "https://schema.org", "@type": "Article", headline: withQuestionMark(guide.title), description: guideSeo[guide.slug]?.description ?? guide.description, datePublished: guide.reviewedOn, dateModified: guide.reviewedOn, author: editorialAuthor("TreatmentLane Editorial Team"), publisher, inLanguage: "en-US", wordCount: readingWordCount(guide.sections.map((section) => section.body)), mainEntityOfPage: absoluteUrl(`/guides/${guide.slug}`) };
     const guideFaqSchema = guide.faq?.length ? { "@context": "https://schema.org", "@type": "FAQPage", mainEntity: guide.faq.map((item) => ({ "@type": "Question", name: withQuestionMark(item.question), acceptedAnswer: { "@type": "Answer", text: item.answer } })) } : null;
     const topic = guideTopic(guide.slug);
     const guideBreadcrumb = breadcrumbFor(withQuestionMark(guide.title), `/guides/${guide.slug}`);
