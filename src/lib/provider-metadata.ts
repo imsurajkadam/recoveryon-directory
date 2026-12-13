@@ -1,4 +1,6 @@
 import type { Provider } from "@/lib/types";
+import { providerCareItems } from "@/lib/provider-display";
+import { formatPhone } from "@/lib/phone";
 
 type ProviderMetadataCopy = {
   title: string;
@@ -39,6 +41,30 @@ function fits(text: string, max: number) {
   return text.length <= max;
 }
 
+// Payers people search for by name. Titles name the plan ("Takes Medicaid & Medicare") instead of a generic
+// "Insurance": a searcher checking coverage sees the answer before the click. Self-pay is never a hook.
+const PAYER_ORDER = ["Medicaid", "Medicare", "TRICARE"];
+
+function titlePayers(insurance: string[]) {
+  const named = insurance.map((item) => item.trim()).filter((item) => item && item !== "Cash or self-pay" && item !== "Private insurance");
+  const ranked = [
+    ...PAYER_ORDER.filter((payer) => named.some((item) => item.toLowerCase() === payer.toLowerCase())),
+    ...named.filter((item) => !PAYER_ORDER.some((payer) => payer.toLowerCase() === item.toLowerCase())),
+  ];
+  if (insurance.includes("Private insurance")) ranked.push("Private Insurance");
+  return ranked.filter((item, index) => ranked.indexOf(item) === index);
+}
+
+// Plain words for the snippet: "detox, IOP and outpatient care", never the raw feed label
+// ("withdrawal management / detox", "licensed primary mental health").
+const CARE_SNIPPET: Record<string, string> = {
+  detox: "detox", inpatient: "inpatient care", hospital: "hospital-based care", residential: "residential treatment",
+  php: "partial hospitalization (PHP)", iop: "intensive outpatient (IOP)", outpatient: "outpatient care",
+  telehealth: "telehealth", "sober-living": "sober living", "mental-health": "mental health care",
+  "recovery-support": "recovery support", therapy: "counseling", intervention: "intervention services",
+  "in-home": "in-home care", "support-groups": "support groups",
+};
+
 export function getProviderCtrMetadata(provider: Provider): ProviderMetadataCopy {
   const name = provider.name.trim();
   const state = provider.state.trim();
@@ -49,7 +75,13 @@ export function getProviderCtrMetadata(provider: Provider): ProviderMetadataCopy
   const verified = provider.verificationStatus !== "listed";
   const hasInsurance = provider.insurance.length > 0;
   const hasPhone = Boolean(provider.phone);
+  const payers = titlePayers(provider.insurance);
   const hooks = [
+    payers.length >= 2 ? `Takes ${payers[0]} & ${payers[1]}` : null,
+    payers.length >= 1 ? `Takes ${payers[0]}` : null,
+    payers.length >= 2 ? `${payers[0]} & ${payers[1]}` : null,
+    payers.length >= 1 && hasPhone ? `${payers[0]} & Phone` : null,
+    payers.length >= 1 ? payers[0] : null,
     hasInsurance && hasPhone ? (verified ? "Verified Insurance & Phone" : "Insurance, Services & Phone") : null,
     hasInsurance && hasPhone ? "Insurance & Phone" : null,
     hasInsurance ? "Insurance & Services" : null,
@@ -70,26 +102,23 @@ export function getProviderCtrMetadata(provider: Provider): ProviderMetadataCopy
   }
   if (!title) title = fits(`${name}${join}${place}`, TITLE_MAX) ? `${name}${join}${place}` : name;
 
-  const careSource = provider.treatmentTypes.length || provider.levelsOfCare.length ? [...provider.treatmentTypes, ...provider.levelsOfCare] : provider.categories;
-  const care = listOf(careSource.filter((value, index, all) => all.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index), 2);
+  const care = listOf(providerCareItems(provider).map((item) => CARE_SNIPPET[item.key] || item.label.toLowerCase()), 3);
+  const careShort = listOf(providerCareItems(provider).map((item) => CARE_SNIPPET[item.key] || item.label.toLowerCase()), 2);
   const plainInsurance = provider.insurance.map((item) => item === "Private insurance" ? "private insurance" : item === "Cash or self-pay" ? "self-pay" : item);
-  const insurance = listOf(plainInsurance, 3);
-  const rating = provider.sourceRatingValue && provider.sourceRatingCount
-    ? `Rated ${provider.sourceRatingValue}/5 (${provider.sourceRatingCount.toLocaleString("en-US")} reviews). `
-    : "";
-  const parts = [
-    `${name} in ${provider.city}, ${state}${care ? ` offers ${care.toLowerCase()}` : ""}.`,
-    rating ? rating.trim() : "",
-    insurance ? `Accepts ${insurance}.` : "",
-    hasPhone ? "Compare services, phone and coverage before you call." : "Compare services and coverage before you call.",
-  ].filter(Boolean);
-  const shorterInsurance = insurance ? `Accepts ${listOf(plainInsurance, 2)}.` : "";
+  const phone = provider.phone ? formatPhone(provider.phone) : null;
+  const lead = (careText: string) => `${name} in ${provider.city}, ${state}${careText ? ` offers ${careText}` : ""}.`;
+  const takes = (count: number) => plainInsurance.length ? `Takes ${listOf(plainInsurance, count)}.` : "";
+  const close = phone ? `Call ${phone} or compare reviews and services first.` : "Compare insurance, services and reviews before you call.";
+  const shortClose = phone ? `Call ${phone}.` : "";
+  // Longest honest version that fits: every fact comes from the provider record.
   const candidates = [
-    parts.join(" "),
-    parts.filter((part) => !part.startsWith("Rated")).join(" "),
-    [parts[0], shorterInsurance, parts[parts.length - 1]].filter(Boolean).join(" "),
-    [parts[0], shorterInsurance].filter(Boolean).join(" "),
-  ];
+    [lead(care), takes(3), close],
+    [lead(careShort), takes(3), close],
+    [lead(careShort), takes(2), close],
+    [lead(careShort), takes(2), shortClose],
+    [lead(careShort), shortClose],
+    [lead(""), shortClose],
+  ].map((parts) => parts.filter(Boolean).join(" "));
   const description = candidates.find((candidate) => fits(candidate, DESCRIPTION_MAX)) || candidates[candidates.length - 1];
   return { title, description };
 }

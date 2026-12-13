@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pagedSeo, parsePage, withPageSuffix } from "@/lib/pagination-seo";
 import { RelatedGuides } from "@/components/related-guides";
 import { guidesForPillar } from "@/lib/internal-links";
 import Link from "next/link";
@@ -24,17 +25,17 @@ import { absoluteUrl } from "@/lib/site";
 
 export function generateStaticParams() { return careCategories.map((category) => ({ category: category.slug })); }
 
-export async function generateMetadata({ params }: { params: Promise<{ category: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ category: string }>; searchParams: Promise<{ page?: string }> }): Promise<Metadata> {
   const { category: slug } = await params;
+  const page = parsePage((await searchParams).page);
   const category = careCategories.find((item) => item.slug === slug);
   if (!category) return {};
   const { total } = await searchProviders({ category: category.name, pageSize: 1 });
   const count = total > 0 ? `${total.toLocaleString("en-US")} ` : "";
   return {
-    title: { absolute: fitSeoTitle(`Compare ${count}${category.name}: Costs & Insurance`) },
+    title: { absolute: withPageSuffix(fitSeoTitle(`Compare ${count}${category.name}: Costs & Insurance`), page) },
     description: fitSeoDescription(`${category.description} Compare ${count}listings, with costs and insurance explained.`),
-    alternates: { canonical: `/care/${category.slug}` },
-    robots: { index: total >= 10, follow: true },
+    ...pagedSeo(`/care/${category.slug}`, page, total, total >= 10),
   };
 }
 
@@ -45,7 +46,7 @@ export default async function CategoryPage({ params, searchParams }: { params: P
   const editorial = careEditorial[slug];
   const facts = careFacts[slug];
   const query = await searchParams;
-  const result = await searchProviders({ category: category.name, page: Math.max(Number.parseInt(query.page || "1", 10) || 1, 1) });
+  const result = await searchProviders({ category: category.name, page: parsePage(query.page) });
   const itemListJsonLd = result.providers.length ? {
     "@context": "https://schema.org",
     "@type": "ItemList",
@@ -60,7 +61,7 @@ export default async function CategoryPage({ params, searchParams }: { params: P
   const faqs = getCareFaqs(category.name, category.shortName, category.guidance, result.total, editorial);
   const topicGuides = await guidesForPillar(`/care/${category.slug}`, [category.name]);
   return <><JsonLd data={editorialJsonLd} />{itemListJsonLd && <JsonLd data={itemListJsonLd} />}{faqs.length ? <JsonLd data={buildFaqPageJsonLd(faqs)} /> : null}<section className="page-hero page-hero-compact"><div className="shell"><div className="breadcrumb"><Link href="/care" prefetch={false}>Types of care</Link><span>/</span><span>{category.name}</span></div><h1>{category.name}</h1><p>{category.description}</p><JumpLinks label="On this page" links={[...(facts ? [{ href: "#at-a-glance", label: "At a glance" }] : []), { href: "#guide", label: "What should you know?" }, ...(faqs.length ? [{ href: "#faqs", label: "FAQs" }] : []), { href: `/directory?category=${encodeURIComponent(category.name)}`, label: "Filter by state and insurance" }]} /></div></section>
-    <section className="section section-listings" id="listings"><div className="shell">{result.providers.length ? <><div className="results-bar"><h2>{result.total.toLocaleString("en-US")} {category.name.toLowerCase()} {result.total === 1 ? "listing" : "listings"}</h2><Link className="verified-toggle" href={`/directory?category=${encodeURIComponent(category.name)}`} prefetch={false}><SlidersHorizontal size={16} /> Filters</Link></div><ListingTrustNote /><div className="provider-list">{result.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} />)}</div><Pagination pathname={`/care/${category.slug}`} page={result.page} totalPages={result.totalPages} /></> : <div className="empty-state"><SearchX size={36} /><h2>Listings are being added</h2><p>Suggest an organization for review and inclusion.</p><Link className="button" href="/providers/apply" prefetch={false}>Suggest an organization</Link></div>}</div></section>
+    <section className="section section-listings" id="listings"><div className="shell">{result.providers.length ? <><div className="results-bar"><h2>{result.total.toLocaleString("en-US")} {category.name.toLowerCase()} {result.total === 1 ? "listing" : "listings"}</h2><Link className="verified-toggle" href={`/directory?category=${encodeURIComponent(category.name)}`} prefetch={false}><SlidersHorizontal size={16} /> Filters</Link></div><ListingTrustNote /><div className="provider-list">{result.providers.map((provider, index) => <ProviderCard key={provider.id} provider={provider} preload={index === 0} />)}</div><Pagination pathname={`/care/${category.slug}`} page={result.page} totalPages={result.totalPages} /></> : <div className="empty-state"><SearchX size={36} /><h2>Listings are being added</h2><p>Suggest an organization for review and inclusion.</p><Link className="button" href="/providers/apply" prefetch={false}>Suggest an organization</Link></div>}</div></section>
     {facts ? <section className="section section-snug section-tint" id="at-a-glance"><div className="shell">
       <div className="section-heading"><div><h2>{category.name} at a glance</h2><p>General information only. Programs differ, so confirm the details with each provider.</p></div></div>
       <dl className="fact-grid">

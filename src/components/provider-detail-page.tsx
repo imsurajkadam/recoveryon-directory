@@ -7,7 +7,7 @@ import { buildProviderSummary, hasTemplateDescription } from "@/lib/provider-sum
 import { listWithMore, osmEmbedUrl, providerCareLabels, providerCityLine, providerInsuranceLabels, providerSpecialties, providerStreet, providerTherapies } from "@/lib/provider-display";
 import { VerifiedTick } from "@/components/verified-tick";
 import Link from "next/link";
-import { Award, BadgeCheck, Building2, ClipboardList, Navigation, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Star, Users } from "lucide-react";
+import { Award, BadgeCheck, Building2, ClipboardList, Navigation, CalendarCheck, Clock3, DollarSign, ExternalLink, Globe, Images, Layers3, MapPin, MapPinned, Phone, ShieldCheck, Users } from "lucide-react";
 import { JumpLinks } from "@/components/jump-links";
 import { accreditationLookups, listingAccreditation, listingLicensing } from "@/lib/credentials";
 import { formatPhone } from "@/lib/phone";
@@ -15,9 +15,10 @@ import { withQuestionMark } from "@/lib/text-question";
 import { JsonLd } from "@/components/json-ld";
 import { buildFaqPageJsonLd, getProviderFaqs } from "@/lib/faq-schema";
 import { ProviderReviews } from "@/components/provider-reviews";
+import { ProviderReviewSources } from "@/components/provider-review-sources";
 import { TrackedContactLink } from "@/components/tracked-contact-link";
 import { providerPath } from "@/lib/providers";
-import { absoluteUrl, sourceDisplayName } from "@/lib/site";
+import { absoluteUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 
 export const verificationLabels = {
@@ -46,9 +47,6 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
   const path = providerPath(provider);
   const isVerified = provider.verificationStatus === "provider-confirmed";
   const hasMultipleLocations = organizationProviders.length > 1;
-  const sourceName = sourceDisplayName(provider.sourceUrl);
-  const ratingValue = provider.sourceRatingValue;
-  const ratingCount = provider.sourceRatingCount;
   const mapQuery = [street, provider.city, provider.state, provider.postalCode].filter(Boolean).join(", ");
   const mapUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
   const faqs = getProviderFaqs(provider);
@@ -126,7 +124,6 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
         </div>
         <h1>{provider.name}{isVerified && <VerifiedTick size={34} className="verified-tick-title" />}</h1>
         <p className="listing-place"><MapPin size={18} /> {provider.city}, {provider.state}</p>
-        {ratingValue !== null && ratingCount !== null && ratingCount > 0 && <p className="listing-rating"><Star size={18} fill="currentColor" /> <strong>{ratingValue.toFixed(1)}</strong> <span>from {ratingCount.toLocaleString("en-US")} {sourceName ? `${sourceName} ` : ""}reviews</span></p>}
       </div>
 
       <dl className="provider-key-facts">{keyFacts.map((fact) => <div key={fact.label}>
@@ -261,6 +258,8 @@ export function ProviderDetailPage({ provider, organizationProviders = [provider
           </div>}
           <TrackedContactLink className="button button-secondary listing-directions" href={mapUrl} rel="noopener noreferrer nofollow" target="_blank" providerId={provider.id} kind="directions"><Navigation size={18} /> Get directions</TrackedContactLink>
         </section>
+
+        <ProviderReviewSources provider={provider} />
 
         <ProviderReviews providerId={provider.id} providerName={provider.name} />
 

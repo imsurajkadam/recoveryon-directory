@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { pagedSeo, parsePage, withPageSuffix } from "@/lib/pagination-seo";
+import { stateHubTitle } from "@/lib/hub-titles";
+import { LowCostOptions } from "@/components/low-cost-options";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MapPin, SearchX, SlidersHorizontal } from "lucide-react";
@@ -17,7 +20,7 @@ import { EDITORIAL_REVIEWED_ON, editorialAuthor, editorialSources } from "@/lib/
 import { getStateCategoryCounts, getStateTopCities, providerPath, searchProviders } from "@/lib/providers";
 import { buildFaqPageJsonLd, getStateFaqs } from "@/lib/faq-schema";
 import { FaqSection } from "@/components/faq-section";
-import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
+import { fitSeoDescription } from "@/lib/provider-seo";
 import { absoluteUrl } from "@/lib/site";
 import { cityPath } from "@/lib/city-pages";
 
@@ -25,17 +28,17 @@ export const revalidate = 604800;
 
 export function generateStaticParams() { return states.map((state) => ({ state: state.slug })); }
 
-export async function generateMetadata({ params }: { params: Promise<{ state: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ state: string }>; searchParams: Promise<{ page?: string }> }): Promise<Metadata> {
   const { state: slug } = await params;
+  const page = parsePage((await searchParams).page);
   const state = states.find((item) => item.slug === slug);
   if (!state) return {};
   const { total } = await searchProviders({ state: state.code, pageSize: 1 });
   const count = total > 0 ? `${total.toLocaleString("en-US")} ` : "";
   return {
-    title: { absolute: fitSeoTitle(`Compare ${count}Addiction Treatment Centers in ${state.name}`) },
+    title: { absolute: withPageSuffix(stateHubTitle(total, state.name), page) },
     description: fitSeoDescription(`Compare ${count}addiction treatment centers in ${state.name}, with verified contacts, insurance info, and cost guidance to help you choose.`),
-    alternates: { canonical: `/locations/${state.slug}` },
-    robots: { index: total > 0, follow: true },
+    ...pagedSeo(`/locations/${state.slug}`, page, total, total > 0),
   };
 }
 
@@ -45,7 +48,7 @@ export default async function StatePage({ params, searchParams }: { params: Prom
   if (!state) notFound();
   const editorial = stateEditorial[slug];
   const query = await searchParams;
-  const result = await searchProviders({ state: state.code, page: Math.max(Number.parseInt(query.page || "1", 10) || 1, 1) });
+  const result = await searchProviders({ state: state.code, page: parsePage(query.page) });
   const [topCities, categoryCounts] = await Promise.all([getStateTopCities(state.code), getStateCategoryCounts(state.code)]);
   const categoryCountByName = new Map(categoryCounts.map((item) => [item.category, item.count]));
   const careTypes = careCategories
@@ -82,7 +85,7 @@ export default async function StatePage({ params, searchParams }: { params: Prom
     <section className="section section-listings" id="listings"><div className="shell">{result.providers.length ? <>
       <div className="results-bar"><h2>{result.total.toLocaleString("en-US")} listings in {state.name}</h2><Link className="verified-toggle" href={`/directory?state=${state.code}`} prefetch={false}><SlidersHorizontal size={16} /> Filters</Link></div>
       <ListingTrustNote />
-      <div className="provider-list">{result.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} />)}</div>
+      <div className="provider-list">{result.providers.map((provider, index) => <ProviderCard key={provider.id} provider={provider} preload={index === 0} />)}</div>
       <Pagination pathname={`/locations/${state.slug}`} page={result.page} totalPages={result.totalPages} />
     </> : <div className="empty-state"><SearchX size={36} /><h2>No listings published for {state.name} yet</h2><p>Suggest an organization for review and inclusion.</p><Link className="button" href="/providers/apply" prefetch={false}>Suggest an organization</Link></div>}</div></section>
     {topCities.length ? <section className="section section-tint" id="cities"><div className="shell">
@@ -105,6 +108,7 @@ export default async function StatePage({ params, searchParams }: { params: Prom
       <p>{editorial.intro}</p>
       {editorial.sections.map((section) => <section key={section.heading}><h3>{withQuestionMark(section.heading)}</h3><p>{section.body}</p></section>)}
     </div></section> : null}
+    <LowCostOptions stateCode={state.code} stateName={state.name} />
     <FaqSection faqs={faqs} />
   </>;
 }

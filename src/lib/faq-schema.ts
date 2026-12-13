@@ -123,5 +123,9 @@ export function getProviderFaqs(provider: Provider): FaqEntry[] {
       answer: `You can reach ${provider.name} through its official website using the link on this page.`,
     });
   }
+  faqs.push({
+    question: `Where can I read reviews of ${provider.name}?`,
+    answer: `TreatmentLane does not rate providers or copy reviews. Read reviews of ${provider.name} on Google Maps, Yelp, and the Better Business Bureau, using the links in the reviews section of this page. Check its license and accreditation as well, since those are firmer signs of quality than star ratings.`,
+  });
   return faqs;
 }
