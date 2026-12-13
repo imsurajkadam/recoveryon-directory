@@ -100,8 +100,15 @@ export function getOrganizationCtrMetadata(organizationSlug: string, name: strin
   const lifestance = getLifeStanceOrganizationMetadata(organizationSlug, locationCount);
   if (lifestance) return lifestance;
   const count = locationCount.toLocaleString("en-US");
+  // Longest hook that fits, so the title is never cut with "..." by fitSeoTitle.
+  const titleCandidates = [
+    `${name}: ${count} Locations, Insurance & Contact`,
+    `${name}: ${count} Locations & Insurance`,
+    `${name}: ${count} Locations`,
+    `${name} Locations`,
+  ];
   return {
-    title: `${name}: ${count} Locations, Insurance & Contact`,
+    title: titleCandidates.find((candidate) => fits(candidate, TITLE_MAX)) || name,
     description: `Compare ${count} ${name} locations on TreatmentLane. View services, insurance information, verified contact details, and source evidence for each location before you call.`,
   };
 }

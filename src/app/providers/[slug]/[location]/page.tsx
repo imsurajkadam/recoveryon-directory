@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
+import { JsonLd } from "@/components/json-ld";
 import { ProviderDetailPage } from "@/components/provider-detail-page";
+import { absoluteUrl } from "@/lib/site";
 import { getProviderCtrMetadata } from "@/lib/provider-metadata";
-import { fitSeoDescription, fitSeoTitle, isProviderIndexable } from "@/lib/provider-seo";
+import { duplicateCanonicals, fitSeoDescription, fitSeoTitle, isProviderIndexable } from "@/lib/provider-seo";
 import { getProviderByCanonicalPath, getProvidersByOrganizationSlug, getNearbyProviders, providerPath } from "@/lib/providers";
 
 export const revalidate = 3600;
@@ -12,12 +14,17 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const provider = await getProviderByCanonicalPath(slug, location);
   if (!provider) return {};
   const ctrMetadata = getProviderCtrMetadata(provider);
+  // A location listed twice (same name, phone, street number and city) points its canonical at the primary listing.
+  const siblings = provider.organizationLocationCount > 1 ? await getProvidersByOrganizationSlug(slug) : [];
+  const canonicalProvider = duplicateCanonicals(siblings).get(provider.locationSlug) || provider;
+  const title = fitSeoTitle(ctrMetadata.title);
+  const description = fitSeoDescription(ctrMetadata.description);
   return {
-    title: { absolute: fitSeoTitle(ctrMetadata.title) },
-    description: fitSeoDescription(ctrMetadata.description),
-    alternates: { canonical: providerPath(provider) },
+    title: { absolute: title },
+    description,
+    alternates: { canonical: providerPath(canonicalProvider) },
     robots: { index: isProviderIndexable(provider), follow: true },
-    openGraph: provider.featuredImageUrl ? { images: [{ url: provider.featuredImageUrl }] } : undefined,
+    openGraph: { type: "website", title, description, url: providerPath(canonicalProvider), ...(provider.featuredImageUrl ? { images: [{ url: provider.featuredImageUrl }] } : {}) },
   };
 }
 
@@ -28,5 +35,17 @@ export default async function ProviderLocationPage({ params }: { params: Promise
   if (provider.organizationLocationCount <= 1) permanentRedirect(providerPath(provider));
   const organizationProviders = await getProvidersByOrganizationSlug(slug);
   const nearbyProviders = await getNearbyProviders(provider.id, provider.city, provider.state);
-  return <ProviderDetailPage provider={provider} organizationProviders={organizationProviders} nearbyProviders={nearbyProviders} />;
+  // Mirrors the visible breadcrumb: Directory / {name} locations / {city}.
+  const breadcrumbJsonLd = {
+    "@context": "https://schema.org", "@type": "BreadcrumbList",
+    itemListElement: [
+      { "@type": "ListItem", position: 1, name: "Directory", item: absoluteUrl("/directory") },
+      { "@type": "ListItem", position: 2, name: `${provider.name} locations`, item: absoluteUrl(`/providers/${provider.organizationSlug}`) },
+      { "@type": "ListItem", position: 3, name: provider.city, item: absoluteUrl(providerPath(provider)) },
+    ],
+  };
+  return <>
+    <JsonLd data={breadcrumbJsonLd} />
+    <ProviderDetailPage provider={provider} organizationProviders={organizationProviders} nearbyProviders={nearbyProviders} />
+  </>;
 }

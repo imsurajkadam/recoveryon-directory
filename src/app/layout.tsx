@@ -7,7 +7,7 @@ import { JsonLd } from "@/components/json-ld";
 import { Analytics } from "@vercel/analytics/next";
 import { AnalyticsPageViews } from "@/components/analytics-page-views";
 import Script from "next/script";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+import { CONTACT_EMAIL, SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site";
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], display: "swap", variable: "--font-jakarta" });
 
@@ -27,9 +27,15 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   const organization = {
     "@context": "https://schema.org",
     "@type": "Organization",
+    "@id": `${SITE_URL}/#organization`,
     name: SITE_NAME,
     url: SITE_URL,
     description: SITE_DESCRIPTION,
+    logo: { "@type": "ImageObject", url: absoluteUrl("/icon.png") },
+    email: CONTACT_EMAIL,
+    contactPoint: { "@type": "ContactPoint", contactType: "customer support", email: CONTACT_EMAIL, url: absoluteUrl("/contact"), availableLanguage: "en" },
+    publishingPrinciples: absoluteUrl("/about/editorial-standards"),
+    correctionsPolicy: absoluteUrl("/corrections"),
   };
 
   return (

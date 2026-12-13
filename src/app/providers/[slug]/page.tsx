@@ -20,7 +20,7 @@ export const revalidate = 3600;
  * site name ends up in the page title. Otherwise the most common listing name is used.
  */
 function organizationDisplayName(providers: Provider[]) {
-  const brands = providers.map((provider) => provider.name.split(/\s+[-\u2013]\s+/)[0].trim()).filter(Boolean);
+  const brands = providers.map((provider) => provider.name.split(/\s+[-–]\s+/)[0].trim()).filter(Boolean);
   const topBrand = topValues(brands.map((brand) => [brand]), 1)[0];
   if (topBrand && topBrand.count >= Math.ceil(providers.length * 0.6)) return topBrand.label;
   return topValues(providers.map((provider) => [provider.name]), 1)[0]?.label || providers[0].name;
@@ -35,20 +35,25 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   if (providers.length === 1) {
     const provider = providers[0];
     const ctrMetadata = getProviderCtrMetadata(provider);
+    const title = fitSeoTitle(ctrMetadata.title);
+    const description = fitSeoDescription(ctrMetadata.description);
     return {
-      title: { absolute: fitSeoTitle(ctrMetadata.title) },
-      description: fitSeoDescription(ctrMetadata.description),
+      title: { absolute: title },
+      description,
       alternates: { canonical: providerPath(provider) },
       robots: { index: isProviderIndexable(provider), follow: true },
-      openGraph: provider.featuredImageUrl ? { images: [{ url: provider.featuredImageUrl }] } : undefined,
+      openGraph: { type: "website", title, description, url: providerPath(provider), ...(provider.featuredImageUrl ? { images: [{ url: provider.featuredImageUrl }] } : {}) },
     };
   }
   const name = organizationDisplayName(providers);
   const ctrMetadata = getOrganizationCtrMetadata(slug, name, providers.length);
   const hasIndexableLocation = providers.some(isProviderIndexable);
+  const title = fitSeoTitle(ctrMetadata.title);
+  const description = fitSeoDescription(ctrMetadata.description);
   return {
-    title: { absolute: fitSeoTitle(ctrMetadata.title) },
-    description: fitSeoDescription(ctrMetadata.description),
+    title: { absolute: title },
+    description,
+    openGraph: { type: "website", title, description, url: `/providers/${slug}` },
     alternates: { canonical: `/providers/${slug}` },
     robots: { index: hasIndexableLocation, follow: true },
   };
@@ -63,7 +68,18 @@ export default async function OrganizationPage({ params }: { params: Promise<{ s
   if (!providers.length) notFound();
   if (providers.length === 1) {
     const nearbyProviders = await getNearbyProviders(providers[0].id, providers[0].city, providers[0].state);
-    return <ProviderDetailPage provider={providers[0]} organizationProviders={providers} nearbyProviders={nearbyProviders} />;
+    // Mirrors the visible breadcrumb: Directory / {name}.
+    const breadcrumbJsonLd = {
+      "@context": "https://schema.org", "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Directory", item: absoluteUrl("/directory") },
+        { "@type": "ListItem", position: 2, name: providers[0].name, item: absoluteUrl(providerPath(providers[0])) },
+      ],
+    };
+    return <>
+      <JsonLd data={breadcrumbJsonLd} />
+      <ProviderDetailPage provider={providers[0]} organizationProviders={providers} nearbyProviders={nearbyProviders} />
+    </>;
   }
 
   const name = organizationDisplayName(providers);
