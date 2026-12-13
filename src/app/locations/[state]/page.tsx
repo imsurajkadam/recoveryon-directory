@@ -21,7 +21,7 @@ import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
 import { absoluteUrl } from "@/lib/site";
 import { cityPath } from "@/lib/city-pages";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export function generateStaticParams() { return states.map((state) => ({ state: state.slug })); }
 

@@ -12,7 +12,14 @@ import { absoluteUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 import { getProviderByLegacySlug, getProvidersByOrganizationSlug, getNearbyProviders, providerPath } from "@/lib/providers";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
+
+// Cache each listing page the first time it is visited and refresh it daily (ISR). Without generateStaticParams
+// returning an array, Next.js renders this route on every request and ignores revalidate, so every crawler visit
+// re-ran the provider queries against the database.
+export async function generateStaticParams() {
+  return [];
+}
 
 /**
  * Name for a multi-location organization page. When locations are named "Brand - Site"

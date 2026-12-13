@@ -5,7 +5,7 @@ import { BarList, IllustratedHero, StateTileMap } from "@/components/illustratio
 import { states } from "@/lib/content";
 import { getDirectoryOverview } from "@/lib/providers";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export const metadata: Metadata = {
   title: "Recovery resources by state",

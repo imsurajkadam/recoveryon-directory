@@ -13,7 +13,7 @@ import { searchProviders } from "@/lib/providers";
 import { withQuestionMark } from "@/lib/text-question";
 import type { Provider } from "@/lib/types";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 /** Brand key from the first significant word of the name, so sister brands of one operator count as one. */
 function brandKey(name: string) {
