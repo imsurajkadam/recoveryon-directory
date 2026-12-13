@@ -1,6 +1,7 @@
 import "server-only";
 
 import { timingSafeEqual } from "node:crypto";
+import { unstable_cache } from "next/cache";
 import { getDatabase } from "@/lib/db";
 
 // Blocks an article can be built from. Older articles only use heading, paragraph, list and callout.
@@ -119,15 +120,32 @@ export function isContentApiAuthorized(request: Request) {
   return expectedBuffer.length === suppliedBuffer.length && timingSafeEqual(expectedBuffer, suppliedBuffer);
 }
 
-export async function getPublishedArticleBySlug(slug: string) {
+/**
+ * Articles are cached for a day under the "articles" tag, and publishing clears that tag
+ * (revalidateArticleData), so new articles still appear straight away. Without the cache every guide,
+ * city, care and provider page that links to guides re-read every article from the database.
+ */
+export const ARTICLE_CACHE_TAG = "articles";
+const ARTICLE_CACHE_SECONDS = 86400;
+
+// Every column except thumbnail_base64: the page links to the thumbnail route instead of embedding the image,
+// and reading the base64 image on every article render made each one several times larger.
+const getPublishedArticleBySlugCached = unstable_cache(async (slug: string): Promise<PublishedArticle | null> => {
   const sql = getDatabase();
   if (!sql) return null;
-  const rows = await sql`select *, thumbnail_base64 is not null as has_thumbnail
+  const rows = await sql`select id, content_unit_id, slug, title, excerpt, seo_title, meta_description,
+      primary_keyword, secondary_keywords, category, author_name, payload, thumbnail_mime_type, status,
+      reviewer_name, reviewer_credentials, reviewed_at, scheduled_at, published_at, created_at, updated_at,
+      thumbnail_base64 is not null as has_thumbnail
     from content_articles where slug = ${slug} and status = 'published' limit 1`;
   return rows[0] ? mapPublishedArticle(rows[0] as ArticleRow) : null;
+}, ["published-article-by-slug-v1"], { revalidate: ARTICLE_CACHE_SECONDS, tags: [ARTICLE_CACHE_TAG] });
+
+export async function getPublishedArticleBySlug(slug: string) {
+  return getPublishedArticleBySlugCached(slug);
 }
 
-export async function getPublishedArticleSummaries() {
+const getPublishedArticleSummariesCached = unstable_cache(async (): Promise<PublishedArticle[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   const rows = await sql`select id, slug, title, excerpt, seo_title, meta_description,
@@ -138,6 +156,10 @@ export async function getPublishedArticleSummaries() {
     jsonb_build_object('internal_links', coalesce(payload->'internal_links', '[]'::jsonb), 'image_alt', payload->'image_alt') as payload
     from content_articles where status = 'published' order by published_at desc`;
   return rows.map((row) => mapPublishedArticle(row as ArticleRow));
+}, ["published-article-summaries-v1"], { revalidate: ARTICLE_CACHE_SECONDS, tags: [ARTICLE_CACHE_TAG] });
+
+export async function getPublishedArticleSummaries() {
+  return getPublishedArticleSummariesCached();
 }
 
 export async function getPublishedArticleThumbnail(id: string) {

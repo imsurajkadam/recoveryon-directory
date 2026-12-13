@@ -3,7 +3,7 @@ import "server-only";
 import { getDatabase } from "@/lib/db";
 
 // Live numbers for the Medicaid access study (/research/medicaid-treatment-access).
-// Counts come from the published provider listings (the page revalidates daily),
+// Counts come from the published provider listings (the page revalidates weekly),
 // so the study always matches the directory. Populations are fixed Census figures.
 
 // U.S. Census Bureau, Annual Estimates of the Resident Population, July 1, 2025 (NST-EST2025-POP, Jan 2026).

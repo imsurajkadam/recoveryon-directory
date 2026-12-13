@@ -8,7 +8,9 @@ let client: ReturnType<typeof postgres> | null | undefined;
 export function getDatabase() {
   if (client !== undefined) return client;
   const url = process.env.DATABASE_URL;
-  client = url ? postgres(url, { max: 5, prepare: false, connect_timeout: 15, idle_timeout: 20 }) : null;
+  // Each new connection first downloads the database's type list (needed to read array columns). Keeping
+  // idle connections for a minute lets a warm server reuse them instead of reconnecting for every request.
+  client = url ? postgres(url, { max: 5, prepare: false, connect_timeout: 15, idle_timeout: 60 }) : null;
   return client;
 }
 

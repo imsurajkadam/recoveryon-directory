@@ -13,9 +13,9 @@ function listJoin(items: string[]): string {
   return `${items.slice(0, -1).join(", ")}, and ${items[items.length - 1]}`;
 }
 
-// Every number on this page is computed from the live provider listings (refreshed daily),
+// Every number on this page is computed from the live provider listings (refreshed weekly),
 // so the study always matches the directory. Populations: U.S. Census Bureau, July 1, 2025.
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 const PAGE_PATH = "/research/medicaid-treatment-access";
 const PAGE_TITLE = "Where Medicaid covers rehab, state by state";
@@ -40,7 +40,7 @@ function describe(stats: MedicaidAccessStats) {
 }
 
 // Builds without a database (the GitHub "Verify TreatmentLane build" check has no DATABASE_URL) render this page
-// on request instead of failing the build. With a database, the page is prerendered and refreshed daily.
+// on request instead of failing the build. With a database, the page is prerendered and refreshed weekly.
 async function loadStats() {
   if (!process.env.DATABASE_URL) await connection();
   return getMedicaidAccessStats();
@@ -286,7 +286,7 @@ export default async function MedicaidAccessStudyPage() {
             <ul>
               <li>
                 Source: TreatmentLane&apos;s own provider database, {n0(stats.allProviders)} published providers, read {asOf}. The numbers on this page update
-                daily from the live directory. A center counts as Medicaid-accepting if its insurance field lists &ldquo;Medicaid&rdquo; or
+                weekly from the live directory. A center counts as Medicaid-accepting if its insurance field lists &ldquo;Medicaid&rdquo; or
                 &ldquo;Medi-Cal&rdquo; (California&apos;s Medicaid program). {n0(stats.mediCalOnly)} centers list Medi-Cal without Medicaid and would otherwise be missed.
               </li>
               <li>Populations: U.S. Census Bureau, July 1, 2025 estimates (NST-EST2025-POP).</li>

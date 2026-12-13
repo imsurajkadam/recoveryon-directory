@@ -1,6 +1,7 @@
 import "server-only";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
+import { ARTICLE_CACHE_TAG } from "@/lib/articles";
 import { z } from "zod";
 import { getDatabase } from "@/lib/db";
 import { isOwnedImageUrl, uploadArticleWebp } from "@/lib/r2";
@@ -102,6 +103,8 @@ export function validateArticlePackage(input: unknown) {
 
 /** Refreshes every page that lists or links guides, plus the sitemaps, after an article changes. */
 export function revalidateGuideSurfaces(slug?: string) {
+  // Article data is cached under this tag; expire it now so the new or changed article shows straight away.
+  revalidateTag(ARTICLE_CACHE_TAG, { expire: 0 });
   revalidatePath("/guides");
   if (slug) revalidatePath(`/guides/${slug}`);
   revalidatePath("/guides/[slug]", "page");
