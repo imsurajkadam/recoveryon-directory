@@ -1,6 +1,7 @@
 import "server-only";
 
-import { getPublishedArticleSummaries } from "@/lib/articles";
+import { revalidateTag } from "next/cache";
+import { ARTICLE_CACHE_TAG, getPublishedArticleSummaries } from "@/lib/articles";
 import { guides } from "@/lib/content";
 import { guideTopic } from "@/lib/guide-topics";
 
@@ -59,6 +60,7 @@ export function getLinkableGuides(): Promise<LinkableGuide[]> {
 /** Forces the next lookup to hit the database (used right after publishing). */
 export function clearLinkableGuidesCache() {
   cached = null;
+  revalidateTag(ARTICLE_CACHE_TAG, { expire: 0 });
 }
 
 async function loadLinkableGuides(): Promise<LinkableGuide[]> {

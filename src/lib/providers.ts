@@ -23,12 +23,12 @@ type ProviderRow = {
 };
 
 /**
- * How long provider data stays cached (seconds). Listings change rarely, and most page loads come from
- * search crawlers working through 33,000+ pages, so a short cache meant nearly every crawl hit the database.
- * One day keeps Supabase egress inside the free plan. Run `vercel cache invalidate --tag providers` to show
- * a listing change sooner.
+ * How long provider data stays cached (seconds): one week. Listings change rarely, almost all page loads
+ * come from search crawlers, and the Supabase free plan allows 5 GB of egress a month, so cached data is
+ * what keeps the site inside it. These caches survive deployments. To show a listing change sooner, run
+ * `vercel cache invalidate --tag providers`.
  */
-const PROVIDER_DATA_CACHE_SECONDS = 86400;
+const PROVIDER_DATA_CACHE_SECONDS = 604800;
 
 const providerColumns = `id, name, slug, organization_slug, location_slug, description, address, city, state, postal_code, phone, website,
   categories, levels_of_care, insurance, license_summary, accreditation, last_verified_at,
@@ -314,33 +314,48 @@ export const getProvidersByOrganizationSlug = cache(getProvidersByOrganizationSl
 // Up to 6 other published providers in the same city. When fewer than 3
 // share the city, fill the list from the same state. Never includes the
 // provider itself. Returns an empty list when nothing else is published.
-const getNearbyProvidersCached = unstable_cache(async (providerId: string, city: string, state: string): Promise<Provider[]> => {
+// The top listings in a city and in a state, cached once and shared by every provider page there. Fetching a
+// separate "nearby" list for each of 33,000+ pages read the same rows from the database again and again.
+const getTopCityProvidersCached = unstable_cache(async (city: string, state: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
-    const cityRows = await sql.unsafe(
+    const rows = await sql.unsafe(
       `select ${providerColumns} from providers
-       where publication_status = 'published' and state = $1 and city = $2 and id != $3
-       order by ${orderBy.recommended} limit 6`,
-      [state, city, providerId],
+       where publication_status = 'published' and state = $1 and city = $2
+       order by ${orderBy.recommended} limit 7`,
+      [state, city],
     );
-    const nearby = (cityRows as unknown as ProviderRow[]).map(toProvider);
-    if (nearby.length >= 3) return nearby;
-    const seen = new Set(nearby.map((provider) => provider.id));
-    const stateRows = await sql.unsafe(
+    return (rows as unknown as ProviderRow[]).map(toProvider);
+  } catch (error) { console.error("City top provider lookup failed", error); throw error; }
+}, ["top-city-providers-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+
+const getTopStateProvidersCached = unstable_cache(async (state: string): Promise<Provider[]> => {
+  const sql = getDatabase();
+  if (!sql) return [];
+  try {
+    const rows = await sql.unsafe(
       `select ${providerColumns} from providers
-       where publication_status = 'published' and state = $1 and id != $2
-       order by ${orderBy.recommended} limit 12`,
-      [state, providerId],
+       where publication_status = 'published' and state = $1
+       order by ${orderBy.recommended} limit 13`,
+      [state],
     );
-    for (const provider of (stateRows as unknown as ProviderRow[]).map(toProvider)) {
-      if (nearby.length >= 6) break;
-      if (!seen.has(provider.id)) { seen.add(provider.id); nearby.push(provider); }
-    }
-    return nearby;
-  } catch (error) { console.error("Nearby provider lookup failed", error); throw error; }
-}, ["nearby-providers"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
-export const getNearbyProviders = cache(getNearbyProvidersCached);
+    return (rows as unknown as ProviderRow[]).map(toProvider);
+  } catch (error) { console.error("State top provider lookup failed", error); throw error; }
+}, ["top-state-providers-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+
+/** Up to six other listings in the same city, topped up from the same state when the city has fewer than three. */
+async function getNearbyProvidersShared(providerId: string, city: string, state: string): Promise<Provider[]> {
+  const nearby = (await getTopCityProvidersCached(city, state)).filter((provider) => provider.id !== providerId).slice(0, 6);
+  if (nearby.length >= 3) return nearby;
+  const seen = new Set(nearby.map((provider) => provider.id));
+  for (const provider of await getTopStateProvidersCached(state)) {
+    if (nearby.length >= 6) break;
+    if (provider.id !== providerId && !seen.has(provider.id)) { seen.add(provider.id); nearby.push(provider); }
+  }
+  return nearby;
+}
+export const getNearbyProviders = cache(getNearbyProvidersShared);
 
 export type StateCityCount = { city: string; count: number };
 
@@ -472,10 +487,20 @@ export type SitemapProvider = Pick<Provider,
   "address" | "phone" | "evidenceScore" | "verificationStatus" | "updatedAt"
 >;
 
-// The provider sitemaps list every published listing, so this reads all ~33,000 rows each time they rebuild
-// (daily, and once per deployment). It selects only the columns the sitemaps use; reading descriptions and
-// care, insurance and therapy lists here made each rebuild send tens of megabytes out of the database.
-export async function getSitemapProviders(): Promise<SitemapProvider[]> {
+// The provider sitemaps list every published listing, so building them reads ~33,000 rows. The rows are
+// cached in chunks for a week (each chunk stays well under the data cache's per-entry size limit), so daily
+// sitemap rebuilds and every deployment reuse them instead of reading the whole table from the database again.
+const SITEMAP_CHUNK_SIZE = 2500;
+
+const getSitemapProviderCountCached = unstable_cache(async (): Promise<number> => {
+  const sql = getDatabase();
+  if (!sql) return 0;
+  const rows = await sql`select count(*)::int as count from providers
+    where publication_status = 'published' and organization_slug is not null and location_slug is not null`;
+  return Number(rows[0]?.count || 0);
+}, ["sitemap-provider-count-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+
+const getSitemapProviderChunkCached = unstable_cache(async (chunk: number): Promise<SitemapProvider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -491,7 +516,8 @@ export async function getSitemapProviders(): Promise<SitemapProvider[]> {
       ) org_counts on org_counts.organization_slug = p.organization_slug
       where p.publication_status = 'published'
         and p.organization_slug is not null and p.location_slug is not null
-      order by p.organization_slug, p.location_slug`;
+      order by p.organization_slug, p.location_slug, p.id
+      limit ${SITEMAP_CHUNK_SIZE} offset ${chunk * SITEMAP_CHUNK_SIZE}`;
     return rows.map((row) => ({
       name: String(row.name),
       organizationSlug: String(row.organization_slug),
@@ -506,6 +532,14 @@ export async function getSitemapProviders(): Promise<SitemapProvider[]> {
       verificationStatus: String(row.verification_status) as Provider["verificationStatus"],
     } satisfies SitemapProvider));
   } catch (error) { console.error("Sitemap provider lookup failed", error); throw error; }
+}, ["sitemap-provider-chunk-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+
+export async function getSitemapProviders(): Promise<SitemapProvider[]> {
+  const total = await getSitemapProviderCountCached();
+  const chunks = Math.ceil(total / SITEMAP_CHUNK_SIZE);
+  const parts: SitemapProvider[][] = [];
+  for (let chunk = 0; chunk < chunks; chunk += 1) parts.push(await getSitemapProviderChunkCached(chunk));
+  return parts.flat();
 }
 
 export type DirectoryOverview = { total: number; verified: number; cities: number; byState: Record<string, number>; byCategory: Record<string, number> };

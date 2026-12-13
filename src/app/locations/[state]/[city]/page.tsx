@@ -18,7 +18,7 @@ import { absoluteUrl } from "@/lib/site";
 import { RelatedGuides } from "@/components/related-guides";
 import { guidesForPlace } from "@/lib/directory-links";
 
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 async function resolveCity(stateSlug: string, slug: string) {
   const state = stateBySlug(stateSlug);

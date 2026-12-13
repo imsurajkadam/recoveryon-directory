@@ -7,7 +7,7 @@ import { careFacts, listingSteps } from "@/lib/care-facts";
 import { careCategories } from "@/lib/content";
 import { getDirectoryOverview } from "@/lib/providers";
 
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 export const metadata: Metadata = {
   title: "Types of addiction treatment and recovery support",

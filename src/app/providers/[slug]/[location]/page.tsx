@@ -7,9 +7,9 @@ import { getProviderCtrMetadata } from "@/lib/provider-metadata";
 import { duplicateCanonicals, fitSeoDescription, fitSeoTitle, isProviderIndexable } from "@/lib/provider-seo";
 import { getProviderByCanonicalPath, getProvidersByOrganizationSlug, getNearbyProviders, providerPath } from "@/lib/providers";
 
-export const revalidate = 86400;
+export const revalidate = 604800;
 
-// Cache each listing page the first time it is visited and refresh it daily (ISR). Without generateStaticParams
+// Cache each listing page the first time it is visited and refresh it weekly (ISR). Without generateStaticParams
 // returning an array, Next.js renders this route on every request and ignores revalidate, so every crawler visit
 // re-ran the provider queries against the database.
 export async function generateStaticParams() {
