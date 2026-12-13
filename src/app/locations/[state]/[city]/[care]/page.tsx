@@ -18,6 +18,7 @@ import { absoluteUrl } from "@/lib/site";
 import { RelatedGuides } from "@/components/related-guides";
 import { guidesForCityCare } from "@/lib/directory-links";
 
+import { pagedSeo, parsePage, withPageSuffix } from "@/lib/pagination-seo";
 export const revalidate = 604800;
 
 async function resolvePage(stateSlug: string, slug: string, careSlug: string) {
@@ -32,16 +33,16 @@ async function resolvePage(stateSlug: string, slug: string, careSlug: string) {
   return { state, type, city: match.city, total, cities };
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ state: string; city: string; care: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ state: string; city: string; care: string }>; searchParams: Promise<{ page?: string }> }): Promise<Metadata> {
   const { state: stateSlug, city: slug, care } = await params;
+  const page = parsePage((await searchParams).page);
   const resolved = await resolvePage(stateSlug, slug, care);
   if (!resolved) return {};
   const { state, type, city, total } = resolved;
   return {
-    title: { absolute: fitSeoTitle(`${total.toLocaleString("en-US")} ${type.label} in ${city}, ${state.code}`) },
+    title: { absolute: withPageSuffix(fitSeoTitle(`${total.toLocaleString("en-US")} ${type.label} in ${city}, ${state.code}`), page) },
     description: fitSeoDescription(`Compare ${total.toLocaleString("en-US")} ${type.label.toLowerCase()} in ${city}, ${state.name}. See insurance, services, and contact details, with TreatmentLane Verified listings shown first.`),
-    alternates: { canonical: cityCarePath(state, city, type.slug) },
-    robots: { index: isIndexedCityCarePage(state.code, city, type.slug, total), follow: true },
+    ...pagedSeo(cityCarePath(state, city, type.slug), page, total, isIndexedCityCarePage(state.code, city, type.slug, total)),
   };
 }
 
@@ -121,7 +122,7 @@ export default async function CityCarePage({ params, searchParams }: { params: P
     <section className="section section-listings" id="listings"><div className="shell">
       <div className="results-bar"><h2>{type.label} in {city}</h2></div>
       <ListingTrustNote />
-      <div className="provider-list">{result.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} />)}</div>
+      <div className="provider-list">{result.providers.map((provider, index) => <ProviderCard key={provider.id} provider={provider} preload={index === 0} />)}</div>
       <Pagination pathname={path} page={result.page} totalPages={result.totalPages} />
     </div></section>
 
