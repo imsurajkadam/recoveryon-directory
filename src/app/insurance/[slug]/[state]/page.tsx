@@ -17,7 +17,7 @@ import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
 import { getFilteredCityCounts, providerPath, searchProviders } from "@/lib/providers";
 import { absoluteUrl } from "@/lib/site";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 /** Insurer × state pages. Only Medicaid is published, for the 20 states in medicaidStates. */
 function resolve(slug: string, stateSlug: string) {

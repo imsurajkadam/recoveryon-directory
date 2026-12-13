@@ -1,6 +1,6 @@
 import { NearMePage, nearMeMetadata } from "@/components/near-me-page";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export function generateMetadata() { return nearMeMetadata("sober-living"); }
 

@@ -4,7 +4,6 @@ import { isSourceImage, rankImages } from "@/lib/images";
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { getDatabase } from "@/lib/db";
-import type { ProviderSeoSignals } from "@/lib/provider-seo";
 import { brandImageUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 
@@ -22,6 +21,14 @@ type ProviderRow = {
   organization_location_count: number | string;
   latitude?: number | string | null; longitude?: number | string | null;
 };
+
+/**
+ * How long provider data stays cached (seconds). Listings change rarely, and most page loads come from
+ * search crawlers working through 33,000+ pages, so a short cache meant nearly every crawl hit the database.
+ * One day keeps Supabase egress inside the free plan. Run `vercel cache invalidate --tag providers` to show
+ * a listing change sooner.
+ */
+const PROVIDER_DATA_CACHE_SECONDS = 86400;
 
 const providerColumns = `id, name, slug, organization_slug, location_slug, description, address, city, state, postal_code, phone, website,
   categories, levels_of_care, insurance, license_summary, accreditation, last_verified_at,
@@ -164,7 +171,20 @@ export function providerPath(provider: Pick<Provider, "organizationSlug" | "loca
     : `/providers/${provider.organizationSlug}`;
 }
 
+// Directory, city, state, care and insurance pages read ?page= and so render on every request. Caching the
+// structured searches behind them (filters only, no free text) stops each crawler visit from querying the database.
+const searchProvidersCached = unstable_cache(
+  async (input: ProviderSearch): Promise<ProviderSearchResult> => runProviderSearch(input),
+  ["provider-search-v1"],
+  { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] },
+);
+
 export async function searchProviders(input: ProviderSearch = {}): Promise<ProviderSearchResult> {
+  const freeText = Boolean(input.keyword?.trim() || input.location?.trim());
+  return freeText ? runProviderSearch(input) : searchProvidersCached(input);
+}
+
+async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSearchResult> {
   const sql = getDatabase();
   const pageSize = Math.min(Math.max(input.pageSize || 24, 1), 100);
   const requestedPage = Math.max(input.page || 1, 1);
@@ -259,7 +279,7 @@ const getProviderByLegacySlugCached = unstable_cache(async (slug: string): Promi
     const rows = await sql.unsafe(`select ${providerColumns} from providers where slug = $1 and publication_status = 'published' limit 1`, [slug]);
     return rows[0] ? (await attachReportedCredentials([toProvider(rows[0] as unknown as ProviderRow)]))[0] : null;
   } catch (error) { console.error("Legacy provider lookup failed", error); throw error; }
-}, ["provider-by-legacy-slug-v3"], { revalidate: 3600, tags: ["providers"] });
+}, ["provider-by-legacy-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByLegacySlug = cache(getProviderByLegacySlugCached);
 
 const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug: string, locationSlug: string): Promise<Provider | null> => {
@@ -273,7 +293,7 @@ const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug:
     );
     return rows[0] ? (await attachReportedCredentials([toProvider(rows[0] as unknown as ProviderRow)]))[0] : null;
   } catch (error) { console.error("Provider lookup failed", error); throw error; }
-}, ["provider-by-canonical-path-v3"], { revalidate: 3600, tags: ["providers"] });
+}, ["provider-by-canonical-path-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByCanonicalPath = cache(getProviderByCanonicalPathCached);
 
 const getProvidersByOrganizationSlugCached = unstable_cache(async (organizationSlug: string): Promise<Provider[]> => {
@@ -288,7 +308,7 @@ const getProvidersByOrganizationSlugCached = unstable_cache(async (organizationS
     );
     return attachReportedCredentials((rows as unknown as ProviderRow[]).map(toProvider));
   } catch (error) { console.error("Organization provider lookup failed", error); throw error; }
-}, ["providers-by-organization-slug-v3"], { revalidate: 3600, tags: ["providers"] });
+}, ["providers-by-organization-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProvidersByOrganizationSlug = cache(getProvidersByOrganizationSlugCached);
 
 // Up to 6 other published providers in the same city. When fewer than 3
@@ -319,7 +339,7 @@ const getNearbyProvidersCached = unstable_cache(async (providerId: string, city:
     }
     return nearby;
   } catch (error) { console.error("Nearby provider lookup failed", error); throw error; }
-}, ["nearby-providers"], { revalidate: 3600, tags: ["providers"] });
+}, ["nearby-providers"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getNearbyProviders = cache(getNearbyProvidersCached);
 
 export type StateCityCount = { city: string; count: number };
@@ -334,7 +354,7 @@ const getStateTopCitiesCached = unstable_cache(async (stateCode: string): Promis
       group by city order by count desc, city limit 8`;
     return rows.map((row) => ({ city: String(row.city), count: Number(row.count) }));
   } catch (error) { console.error("State city lookup failed", error); throw error; }
-}, ["state-top-cities"], { revalidate: 3600, tags: ["providers"] });
+}, ["state-top-cities"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getStateTopCities = cache(getStateTopCitiesCached);
 
 export type StateCity = { city: string; count: number };
@@ -349,7 +369,7 @@ const getStateCitiesCached = unstable_cache(async (stateCode: string): Promise<S
       group by city order by count desc, city`;
     return rows.map((row) => ({ city: String(row.city), count: Number(row.count) }));
   } catch (error) { console.error("State cities lookup failed", error); throw error; }
-}, ["state-cities"], { revalidate: 3600, tags: ["providers"] });
+}, ["state-cities"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getStateCities = cache(getStateCitiesCached);
 
 export type FilteredCityCount = { state: string; city: string; count: number };
@@ -374,7 +394,7 @@ const getFilteredCityCountsCached = unstable_cache(async (filter: CityCountFilte
     );
     return rows.map((row) => ({ state: String(row.state), city: String(row.city), count: Number(row.count) }));
   } catch (error) { console.error("Filtered city count lookup failed", error); throw error; }
-}, ["filtered-city-counts"], { revalidate: 3600, tags: ["providers"] });
+}, ["filtered-city-counts"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getFilteredCityCounts = cache(getFilteredCityCountsCached);
 
 export type CityCount = { state: string; city: string; count: number; updatedAt: string };
@@ -390,7 +410,7 @@ const getCitiesWithMinListingsCached = unstable_cache(async (minListings: number
       order by count desc`;
     return rows.map((row) => ({ state: String(row.state), city: String(row.city), count: Number(row.count), updatedAt: new Date(row.updated_at).toISOString().slice(0, 10) }));
   } catch (error) { console.error("City list lookup failed", error); throw error; }
-}, ["cities-with-min-listings"], { revalidate: 86400, tags: ["providers"] });
+}, ["cities-with-min-listings"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getCitiesWithMinListings = cache(getCitiesWithMinListingsCached);
 
 const getLatestProviderUpdateCached = unstable_cache(async (): Promise<string | null> => {
@@ -400,7 +420,7 @@ const getLatestProviderUpdateCached = unstable_cache(async (): Promise<string | 
     const rows = await sql`select max(updated_at) as updated_at from providers where publication_status = 'published'`;
     return rows[0]?.updated_at ? new Date(rows[0].updated_at).toISOString().slice(0, 10) : null;
   } catch (error) { console.error("Latest provider update lookup failed", error); return null; }
-}, ["latest-provider-update"], { revalidate: 86400, tags: ["providers"] });
+}, ["latest-provider-update"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getLatestProviderUpdate = cache(getLatestProviderUpdateCached);
 
 
@@ -416,7 +436,7 @@ const getStateCategoryCountsCached = unstable_cache(async (stateCode: string): P
       group by value order by count desc, value`;
     return rows.map((row) => ({ category: String(row.category), count: Number(row.count) }));
   } catch (error) { console.error("State category lookup failed", error); throw error; }
-}, ["state-category-counts"], { revalidate: 3600, tags: ["providers"] });
+}, ["state-category-counts"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getStateCategoryCounts = cache(getStateCategoryCountsCached);
 
 export async function hasPublishedProviders(filter: { state?: string; category?: string }) {
@@ -443,18 +463,24 @@ const getDirectoryFacetsCached = unstable_cache(async () => {
       specialties: specialtyRows.map((row) => String(row.value)),
     };
   } catch (error) { console.error("Directory facet lookup failed", error); throw error; }
-}, ["directory-facets"], { revalidate: 3600, tags: ["providers"] });
+}, ["directory-facets"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getDirectoryFacets = cache(getDirectoryFacetsCached);
 
-export async function getSitemapProviders() {
+/** Only what the provider sitemaps need: the URL, its date, the verified split and the duplicate check. */
+export type SitemapProvider = Pick<Provider,
+  "name" | "organizationSlug" | "locationSlug" | "organizationLocationCount" | "city" | "state" |
+  "address" | "phone" | "evidenceScore" | "verificationStatus" | "updatedAt"
+>;
+
+// The provider sitemaps list every published listing, so this reads all ~33,000 rows each time they rebuild
+// (daily, and once per deployment). It selects only the columns the sitemaps use; reading descriptions and
+// care, insurance and therapy lists here made each rebuild send tens of megabytes out of the database.
+export async function getSitemapProviders(): Promise<SitemapProvider[]> {
   const sql = getDatabase();
-  type SitemapProvider = ProviderSeoSignals & Pick<Provider, "updatedAt">;
-  if (!sql) return [] as SitemapProvider[];
+  if (!sql) return [];
   try {
-    const rows = await sql`select p.name, p.organization_slug, p.location_slug,
-        p.description, p.address, p.city, p.state, p.phone, p.website,
-        p.categories, p.levels_of_care, p.insurance, p.treatment_types, p.therapies,
-        p.last_verified_at, p.source_url, p.updated_at, p.evidence_score, p.verification_status,
+    const rows = await sql`select p.name, p.organization_slug, p.location_slug, p.address, p.city, p.state, p.phone,
+        p.updated_at, p.evidence_score, p.verification_status,
         coalesce(org_counts.cnt, 1)::int as organization_location_count
       from providers p
       left join (
@@ -466,29 +492,19 @@ export async function getSitemapProviders() {
       where p.publication_status = 'published'
         and p.organization_slug is not null and p.location_slug is not null
       order by p.organization_slug, p.location_slug`;
-    const providers = rows.map((row) => ({
+    return rows.map((row) => ({
       name: String(row.name),
       organizationSlug: String(row.organization_slug),
       locationSlug: String(row.location_slug),
       organizationLocationCount: Number(row.organization_location_count || 1),
       city: String(row.city),
       state: String(row.state),
-      description: row.description ? String(row.description) : null,
       address: row.address ? String(row.address) : null,
       phone: row.phone ? String(row.phone) : null,
-      website: row.website ? String(row.website) : null,
-      categories: Array.isArray(row.categories) ? row.categories.map(String) : [],
-      levelsOfCare: Array.isArray(row.levels_of_care) ? row.levels_of_care.map(String) : [],
-      insurance: Array.isArray(row.insurance) ? row.insurance.map(String) : [],
-      treatmentTypes: Array.isArray(row.treatment_types) ? row.treatment_types.map(String) : [],
-      therapies: Array.isArray(row.therapies) ? row.therapies.map(String) : [],
-      sourceUrl: row.source_url ? String(row.source_url) : null,
-      lastVerifiedAt: row.last_verified_at ? String(row.last_verified_at) : null,
       updatedAt: row.updated_at instanceof Date ? row.updated_at.toISOString() : new Date(String(row.updated_at)).toISOString(),
       evidenceScore: Number(row.evidence_score || 0),
       verificationStatus: String(row.verification_status) as Provider["verificationStatus"],
     } satisfies SitemapProvider));
-    return providers;
   } catch (error) { console.error("Sitemap provider lookup failed", error); throw error; }
 }
 
@@ -515,6 +531,6 @@ const getDirectoryOverviewCached = unstable_cache(async (): Promise<DirectoryOve
     console.error("Directory overview lookup failed", error);
     return empty;
   }
-}, ["directory-overview"], { revalidate: 3600, tags: ["providers"] });
+}, ["directory-overview"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 /** Site-wide listing counts by state and care category, for index pages and diagrams. */
 export const getDirectoryOverview = cache(getDirectoryOverviewCached);

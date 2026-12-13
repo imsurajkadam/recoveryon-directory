@@ -5,7 +5,7 @@ import { IntroVideo, INTRO_VIDEO } from "@/components/intro-video";
 import { listingSteps } from "@/lib/care-facts";
 import { getDirectoryOverview } from "@/lib/providers";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 
 export const metadata: Metadata = { title: "About TreatmentLane", description: "Learn why TreatmentLane exists and how the directory approaches transparency, verification, and treatment information.", alternates: { canonical: "/about" } };
 
