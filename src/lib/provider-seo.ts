@@ -18,14 +18,35 @@ export function isDemandPriorityProvider(provider: Pick<ProviderSeoSignals, "org
   return isPriorityProviderPath(providerSeoPath(provider));
 }
 
+export type IndexQualitySignals = {
+  phone: string | null;
+  hasCare: boolean;
+  hasInsurance: boolean;
+  verificationStatus: ProviderSeoSignals["verificationStatus"];
+};
+
+/**
+ * Index quality gate, approved by the site owner on 2026-12-13 (RankLeaf P0, index ratio ~14%).
+ * A listing page is indexable and in the sitemap only when it has a dialable phone, at least one
+ * care type, and either named insurance or a verification label above "listed". Thinner listings
+ * stay live and crawlable (follow) but noindex, and come back on their own as their data fills in.
+ * Set PROVIDER_INDEX_GATE=off in Vercel to index every published listing again without a code change.
+ * (An earlier, much stricter gate, 2026-10-24 to 2026-11-09, cut the sitemap to 461 URLs. This one
+ * keeps roughly 60% of listings, measured on a 300-page sample.)
+ */
+export function meetsIndexQuality(signals: IndexQualitySignals) {
+  if (process.env.PROVIDER_INDEX_GATE === "off") return true;
+  const hasPhone = (signals.phone || "").replace(/\D/g, "").length >= 10;
+  return hasPhone && signals.hasCare && (signals.hasInsurance || signals.verificationStatus !== "listed");
+}
+
 export function isProviderIndexable(provider: ProviderSeoSignals) {
-  // Every published provider page is indexable. A quality gate added
-  // 2026-10-24 restricted indexing to a small verified subset, which
-  // collapsed the sitemap from ~36k URLs to 461 and left most provider
-  // pages noindexed. Removed 2026-11-09 at the site owner's request:
-  // all published providers are indexable again.
-  void provider;
-  return true;
+  return meetsIndexQuality({
+    phone: provider.phone,
+    hasCare: provider.categories.length + provider.levelsOfCare.length + provider.treatmentTypes.length > 0,
+    hasInsurance: provider.insurance.length > 0,
+    verificationStatus: provider.verificationStatus,
+  });
 }
 
 function truncateAtWord(value: string, maxLength: number) {

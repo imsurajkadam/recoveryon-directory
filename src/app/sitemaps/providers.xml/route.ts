@@ -1,5 +1,5 @@
 import { getSitemapProviders, providerPath } from "@/lib/providers";
-import { withoutDuplicateLocations } from "@/lib/provider-seo";
+import { meetsIndexQuality, withoutDuplicateLocations } from "@/lib/provider-seo";
 import { absoluteUrl } from "@/lib/site";
 import { sitemapResponse } from "@/lib/sitemap-xml";
 
@@ -8,7 +8,7 @@ export const revalidate = 86400;
 // Verified listings (provider-confirmed or data-verified) have their own sitemap, providers-verified.xml,
 // so Search Console reports their indexing separately and Google sees the strongest listings on their own.
 export async function GET() {
-  const providers = withoutDuplicateLocations(await getSitemapProviders()).filter((provider) => provider.verificationStatus === "listed");
+  const providers = withoutDuplicateLocations(await getSitemapProviders()).filter((provider) => provider.verificationStatus === "listed" && meetsIndexQuality(provider));
   const organizationDates = new Map<string, string>();
   for (const provider of providers) {
     if (provider.organizationLocationCount <= 1) continue;
