@@ -13,9 +13,12 @@ import { careSearchFilter, cityCareTypes, cityPath, stateByCode, stateBySlug } f
 import { buildFaqPageJsonLd, type FaqEntry } from "@/lib/faq-schema";
 import { insurers } from "@/lib/insurance-data";
 import { medicaidState, medicaidStates } from "@/lib/medicaid-states";
-import { fitSeoDescription, fitSeoTitle } from "@/lib/provider-seo";
+import { fitSeoDescription } from "@/lib/provider-seo";
 import { getFilteredCityCounts, providerPath, searchProviders } from "@/lib/providers";
 import { absoluteUrl } from "@/lib/site";
+import { pagedSeo, parsePage, withPageSuffix } from "@/lib/pagination-seo";
+import { medicaidStateTitle } from "@/lib/hub-titles";
+import { LowCostOptions } from "@/components/low-cost-options";
 
 export const revalidate = 604800;
 
@@ -29,18 +32,18 @@ function resolve(slug: string, stateSlug: string) {
   return { insurer, state, program: program.program };
 }
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string; state: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string; state: string }>; searchParams: Promise<{ page?: string }> }): Promise<Metadata> {
   const { slug, state: stateSlug } = await params;
+  const page = parsePage((await searchParams).page);
   const resolved = resolve(slug, stateSlug);
   if (!resolved) return {};
   const { state, program } = resolved;
   const { total } = await searchProviders({ state: state.code, insurance: "Medicaid", pageSize: 1 });
   const programLabel = program.toLowerCase().includes("medicaid") ? "" : ` (${program})`;
   return {
-    title: { absolute: fitSeoTitle(`${total.toLocaleString("en-US")} Rehabs That Accept Medicaid in ${state.name}${programLabel}`) },
-    description: fitSeoDescription(`Compare ${total.toLocaleString("en-US")} addiction treatment and mental health listings in ${state.name} that report accepting Medicaid${programLabel}. See cities, care types, and how to confirm coverage.`),
-    alternates: { canonical: `/insurance/medicaid/${state.slug}` },
-    robots: { index: total >= 10, follow: true },
+    title: { absolute: withPageSuffix(medicaidStateTitle(total, state.name), page) },
+    description: fitSeoDescription(`${total.toLocaleString("en-US")} rehabs and treatment centers in ${state.name} report accepting Medicaid${programLabel}. Compare addresses, phone numbers, care types and free or low-cost options.`),
+    ...pagedSeo(`/insurance/medicaid/${state.slug}`, page, total, total >= 10),
   };
 }
 
@@ -50,7 +53,7 @@ export default async function StateMedicaidPage({ params, searchParams }: { para
   if (!resolved) notFound();
   const { state, program } = resolved;
   const query = await searchParams;
-  const page = Math.max(Number.parseInt(query.page || "1", 10) || 1, 1);
+  const page = parsePage(query.page);
   const [result, stateTotal, cities, ...careTotals] = await Promise.all([
     searchProviders({ state: state.code, insurance: "Medicaid", page }),
     searchProviders({ state: state.code, pageSize: 1 }),
@@ -98,6 +101,7 @@ export default async function StateMedicaidPage({ params, searchParams }: { para
       <JumpLinks label="On this page" links={[
         ...(cities.length ? [{ href: "#cities", label: "By city" }] : []),
         ...(careCounts.length ? [{ href: "#care-types", label: "By type of care" }] : []),
+        { href: "#low-cost", label: "Free and low-cost" },
         { href: "#faqs", label: "FAQs" },
         { href: `/locations/${state.slug}`, label: `All treatment in ${state.name}` },
         ...(isCalifornia ? [{ href: "/insurance/medi-cal", label: "Listings that say Medi-Cal" }] : []),
@@ -107,7 +111,7 @@ export default async function StateMedicaidPage({ params, searchParams }: { para
     <section className="section section-listings" id="listings"><div className="shell">
       <div className="results-bar"><h2>Listings that accept Medicaid in {state.name}</h2><Link className="verified-toggle" href={`/directory?state=${state.code}&insurance=Medicaid`} prefetch={false}><SlidersHorizontal size={16} /> Filters</Link></div>
       <ListingTrustNote />
-      <div className="provider-list">{result.providers.map((provider) => <ProviderCard key={provider.id} provider={provider} />)}</div>
+      <div className="provider-list">{result.providers.map((provider, index) => <ProviderCard key={provider.id} provider={provider} preload={index === 0} />)}</div>
       <Pagination pathname={path} page={result.page} totalPages={result.totalPages} />
     </div></section>
 
@@ -125,6 +129,8 @@ export default async function StateMedicaidPage({ params, searchParams }: { para
       <div className="section-heading"><div><span className="kicker plain">Other states</span><h2>Medicaid rehab in other states</h2></div><Link className="text-link" href="/insurance/medicaid" prefetch={false}>All Medicaid listings <ArrowRight size={17} /></Link></div>
       <div className="state-grid">{medicaidStates.filter((item) => item.code !== state.code).map((item) => { const other = stateByCode(item.code); return other ? <Link key={item.code} href={`/insurance/medicaid/${other.slug}`} prefetch={false}><MapPin size={18} /><span>{other.name}</span><ArrowRight size={16} /></Link> : null; })}</div>
     </div></section>
+
+    <LowCostOptions stateCode={state.code} stateName={state.name} />
 
     <InsuranceExplainer insurerName="Medicaid" />
     <FaqSection faqs={faqs} />
