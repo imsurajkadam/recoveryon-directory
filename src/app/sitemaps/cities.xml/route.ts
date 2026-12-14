@@ -10,7 +10,10 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const cities = await getCitiesWithMinListings(CITY_INDEX_MIN_LISTINGS);
   const cityDates = new Map(cities.map((item) => [`${item.state}|${item.city}`, item.updatedAt]));
-  const today = new Date().toISOString().slice(0, 10);
+  // Fallback for hand-picked city care pages whose city is below the city
+  // sitemap threshold: the latest real listing update among sitemap cities.
+  // A rolling "today" would claim a change on every rebuild.
+  const fallbackLastmod = cities.map((item) => item.updatedAt).sort().at(-1) || "2026-10-24";
   const cityEntries = cities.flatMap((item) => {
     const state = stateByCode(item.state);
     return state ? [{ loc: absoluteUrl(cityPath(state, item.city)), lastmod: item.updatedAt, changefreq: "weekly" as const, priority: 0.7 }] : [];
@@ -30,7 +33,7 @@ export async function GET() {
     if (seen.has(key)) return [];
     seen.add(key);
     const state = stateByCode(page.state);
-    return state ? [{ loc: absoluteUrl(cityCarePath(state, page.city, page.care)), lastmod: cityDates.get(`${page.state}|${page.city}`) || today, changefreq: "weekly" as const, priority: 0.8 }] : [];
+    return state ? [{ loc: absoluteUrl(cityCarePath(state, page.city, page.care)), lastmod: cityDates.get(`${page.state}|${page.city}`) || fallbackLastmod, changefreq: "weekly" as const, priority: 0.8 }] : [];
   });
   return sitemapResponse([...careEntries, ...cityEntries]);
 }
