@@ -38,7 +38,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const resolved = resolve(slug, stateSlug);
   if (!resolved) return {};
   const { state, program } = resolved;
-  const { total } = await searchProviders({ state: state.code, insurance: "Medicaid", pageSize: 1 });
+  const { total } = await searchProviders({ state: state.code, insurance: "Medicaid", pageSize: 1, countOnly: true });
   const programLabel = program.toLowerCase().includes("medicaid") ? "" : ` (${program})`;
   return {
     title: { absolute: withPageSuffix(medicaidStateTitle(total, state.name), page) },
@@ -56,9 +56,9 @@ export default async function StateMedicaidPage({ params, searchParams }: { para
   const page = parsePage(query.page);
   const [result, stateTotal, cities, ...careTotals] = await Promise.all([
     searchProviders({ state: state.code, insurance: "Medicaid", page }),
-    searchProviders({ state: state.code, pageSize: 1 }),
+    searchProviders({ state: state.code, pageSize: 1, countOnly: true }),
     getFilteredCityCounts({ state: state.code, insurance: "Medicaid" }, 12),
-    ...cityCareTypes.map((type) => searchProviders({ state: state.code, insurance: "Medicaid", ...careSearchFilter(type), pageSize: 1 })),
+    ...cityCareTypes.map((type) => searchProviders({ state: state.code, insurance: "Medicaid", ...careSearchFilter(type), pageSize: 1, countOnly: true })),
   ]);
   if (!result.total) notFound();
   const total = result.total;

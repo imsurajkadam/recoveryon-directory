@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 
 export default async function InsuranceIndexPage() {
   const counts = await Promise.all(
-    insurers.map(async (insurer) => (await searchProviders({ insurance: insurer.name, pageSize: 1 })).total),
+    insurers.map(async (insurer) => (await searchProviders({ insurance: insurer.name, pageSize: 1, countOnly: true })).total),
   );
 
   return <>

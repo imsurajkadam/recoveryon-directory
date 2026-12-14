@@ -28,7 +28,7 @@ async function resolvePage(stateSlug: string, slug: string, careSlug: string) {
   const cities = await getStateCities(state.code);
   const match = cities.find((item) => citySlug(item.city) === slug);
   if (!match) return null;
-  const { total } = await searchProviders({ state: state.code, city: match.city, ...careSearchFilter(type), pageSize: 1 });
+  const { total } = await searchProviders({ state: state.code, city: match.city, ...careSearchFilter(type), pageSize: 1, countOnly: true });
   if (total < CITY_CARE_MIN_LISTINGS) return null;
   return { state, type, city: match.city, total, cities };
 }
@@ -63,12 +63,12 @@ export default async function CityCarePage({ params, searchParams }: { params: P
   const nearby = cities.filter((item) => item.city !== city && item.count >= 10).slice(0, 10);
   const [guides, medicare, result, medicaid, verified, ...otherTotals] = await Promise.all([
     guidesForCityCare(type).catch(() => []),
-    searchProviders({ state: state.code, city, ...filter, insurance: "Medicare", pageSize: 1 }),
+    searchProviders({ state: state.code, city, ...filter, insurance: "Medicare", pageSize: 1, countOnly: true }),
     searchProviders({ state: state.code, city, ...filter, page }),
-    searchProviders({ state: state.code, city, ...filter, insurance: "Medicaid", pageSize: 1 }),
-    searchProviders({ state: state.code, city, ...filter, verified: true, pageSize: 1 }),
-    ...otherTypes.map((item) => searchProviders({ state: state.code, city, ...careSearchFilter(item), pageSize: 1 })),
-    ...nearby.map((item) => searchProviders({ state: state.code, city: item.city, ...filter, pageSize: 1 })),
+    searchProviders({ state: state.code, city, ...filter, insurance: "Medicaid", pageSize: 1, countOnly: true }),
+    searchProviders({ state: state.code, city, ...filter, verified: true, pageSize: 1, countOnly: true }),
+    ...otherTypes.map((item) => searchProviders({ state: state.code, city, ...careSearchFilter(item), pageSize: 1, countOnly: true })),
+    ...nearby.map((item) => searchProviders({ state: state.code, city: item.city, ...filter, pageSize: 1, countOnly: true })),
   ]);
   const otherTypeLinks = otherTypes.map((item, index) => ({ item, count: otherTotals[index].total })).filter((entry) => entry.count >= CITY_CARE_MIN_LISTINGS);
   const nearbyLinks = nearby.map((item, index) => ({ city: item.city, count: otherTotals[otherTypes.length + index].total })).filter((entry) => entry.count >= CITY_CARE_MIN_LISTINGS).slice(0, 6);

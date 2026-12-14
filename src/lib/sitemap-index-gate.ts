@@ -7,7 +7,7 @@ import { getDatabase } from "@/lib/db";
  * "organizationSlug/locationSlug" keys, so the provider sitemaps can leave them out. The SQL below
  * mirrors meetsIndexQuality: a phone with 10+ digits, at least one care type, and named insurance
  * or a verification status above "listed". Change both together. Only the failing slugs are read
- * (about 40% of listings), cached for a week like the rest of the provider data.
+ * (about 40% of listings), cached for 30 days like the rest of the provider data.
  */
 const getGatedOutKeysCached = unstable_cache(async (): Promise<string[]> => {
   if (process.env.PROVIDER_INDEX_GATE === "off") return [];
@@ -23,7 +23,7 @@ const getGatedOutKeysCached = unstable_cache(async (): Promise<string[]> => {
         )`;
     return rows.map((row) => `${row.organization_slug}/${row.location_slug}`);
   } catch (error) { console.error("Index gate lookup failed", error); throw error; }
-}, ["sitemap-index-gate-v1"], { revalidate: 604800, tags: ["providers"] });
+}, ["sitemap-index-gate-v1"], { revalidate: 2592000, tags: ["providers"] });
 
 /** Set of "organizationSlug/locationSlug" keys kept out of the sitemaps by the index quality gate. */
 export async function getGatedOutListingKeys() {

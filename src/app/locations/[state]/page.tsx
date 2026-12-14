@@ -33,7 +33,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const page = parsePage((await searchParams).page);
   const state = states.find((item) => item.slug === slug);
   if (!state) return {};
-  const { total } = await searchProviders({ state: state.code, pageSize: 1 });
+  const { total } = await searchProviders({ state: state.code, pageSize: 1, countOnly: true });
   const count = total > 0 ? `${total.toLocaleString("en-US")} ` : "";
   return {
     title: { absolute: withPageSuffix(stateHubTitle(total, state.name), page) },
