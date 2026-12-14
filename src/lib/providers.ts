@@ -4,6 +4,13 @@ import { isSourceImage, rankImages } from "@/lib/images";
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
 import { getDatabase } from "@/lib/db";
+import {
+  legacySlugPrefixes,
+  legacySlugSuffixes,
+  matchLegacyProviderSlug,
+  parseLegacyProviderSlug,
+  type LegacySlugCandidate,
+} from "@/lib/legacy-provider-slug";
 import { brandImageUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 
@@ -278,14 +285,83 @@ export async function getZipCenter(zip: string): Promise<{ lat: number; lng: num
   } catch (error) { console.error("ZIP center lookup failed", error); return null; }
 }
 
+/**
+ * Resolves an old /providers/{name}-{city}-{state} URL to the listing it
+ * named, so the route can permanent-redirect to the canonical page instead
+ * of answering 404. Exact stored slug first. When that misses, a narrow
+ * candidate query (same state, organization slug or slugified name sharing
+ * a stem prefix, or same location slug and brand token) feeds the pure
+ * matcher in legacy-provider-slug.ts, which only accepts a single
+ * unambiguous match. Candidates are read as lightweight key columns and
+ * only the winning listing is fetched in full, and the whole lookup is
+ * cached for 30 days per slug like the rest of the provider data, so
+ * crawler hits on old URLs do not become per-request database reads.
+ * The quality gate is untouched: a redirect target that fails the gate
+ * stays noindex, exactly as exact legacy redirects behave today.
+ */
 const getProviderByLegacySlugCached = unstable_cache(async (slug: string): Promise<Provider | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   try {
-    const rows = await sql.unsafe(`select ${providerColumns} from providers where slug = $1 and publication_status = 'published' limit 1`, [slug]);
+    const exactRows = await sql.unsafe(`select ${providerColumns} from providers where slug = $1 and publication_status = 'published' limit 1`, [slug]);
+    if (exactRows[0]) return (await attachReportedCredentials([toProvider(exactRows[0] as unknown as ProviderRow)]))[0];
+
+    const parsed = parseLegacyProviderSlug(slug);
+    // Slugified listing name, mirroring slugifyLegacyName closely enough for
+    // candidate narrowing. The matcher re-checks names in code, so a miss
+    // here only costs a redirect, never a wrong one.
+    const nameSlug = `trim(both '-' from regexp_replace(replace(lower(name), '&', ' and '), '[^a-z0-9]+', '-', 'g'))`;
+    const candidateColumns = "id, slug, organization_slug, location_slug, name, city, state";
+    let candidateRows: Record<string, unknown>[];
+    if (parsed) {
+      const prefixes = legacySlugPrefixes(parsed.stem);
+      const suffixes = legacySlugSuffixes(parsed.stem);
+      const brandToken = parsed.stem.split("-")[0];
+      candidateRows = (await sql.unsafe(
+        `select ${candidateColumns} from providers
+         where publication_status = 'published' and state = $1
+           and organization_slug is not null and location_slug is not null
+           and (
+             organization_slug = any($2::text[])
+             or ${nameSlug} = any($2::text[])
+             or exists (select 1 from unnest($2::text[]) as prefix where ${nameSlug} like prefix || '-%')
+             or (location_slug = any($3::text[]) and split_part(organization_slug, '-', 1) = $4)
+             or organization_slug = $5
+           )
+         order by (organization_slug = any($2::text[])) desc, length(organization_slug), slug
+         limit 50`,
+        [parsed.stateCode, prefixes, suffixes, brandToken, slug],
+      )) as unknown as Record<string, unknown>[];
+    } else {
+      // No state tail: only an exact name or organization slug can resolve
+      // safely, and the matcher refuses organization hub slugs.
+      candidateRows = (await sql.unsafe(
+        `select ${candidateColumns} from providers
+         where publication_status = 'published' and organization_slug is not null and location_slug is not null
+           and (organization_slug = $1 or ${nameSlug} = $1)
+         order by slug
+         limit 50`,
+        [slug],
+      )) as unknown as Record<string, unknown>[];
+    }
+    const candidates: LegacySlugCandidate[] = candidateRows.map((row) => ({
+      id: String(row.id),
+      slug: String(row.slug),
+      organizationSlug: String(row.organization_slug),
+      locationSlug: String(row.location_slug),
+      name: String(row.name),
+      city: String(row.city),
+      state: String(row.state),
+    }));
+    const match = matchLegacyProviderSlug(slug, candidates);
+    if (!match) return null;
+    const rows = await sql.unsafe(
+      `select ${providerColumns} from providers where id = $1 and publication_status = 'published' limit 1`,
+      [match.id],
+    );
     return rows[0] ? (await attachReportedCredentials([toProvider(rows[0] as unknown as ProviderRow)]))[0] : null;
   } catch (error) { console.error("Legacy provider lookup failed", error); throw error; }
-}, ["provider-by-legacy-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+}, ["provider-by-legacy-slug-v4"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByLegacySlug = cache(getProviderByLegacySlugCached);
 
 const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug: string, locationSlug: string): Promise<Provider | null> => {
@@ -443,6 +519,24 @@ const getLatestProviderUpdateCached = unstable_cache(async (): Promise<string | 
   } catch (error) { console.error("Latest provider update lookup failed", error); return null; }
 }, ["latest-provider-update"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getLatestProviderUpdate = cache(getLatestProviderUpdateCached);
+
+/**
+ * Latest listing update per state, for honest lastmod values in the
+ * locations sitemap. One small grouped query, cached for 30 days like the
+ * rest of the provider data. Returns a map of state code to YYYY-MM-DD.
+ */
+const getStateProviderUpdatesCached = unstable_cache(async (): Promise<Record<string, string>> => {
+  const sql = getDatabase();
+  if (!sql) return {};
+  try {
+    const rows = await sql`select state, max(updated_at) as updated_at from providers
+      where publication_status = 'published' group by state`;
+    return Object.fromEntries(rows
+      .filter((row) => row.updated_at)
+      .map((row) => [String(row.state), new Date(row.updated_at).toISOString().slice(0, 10)]));
+  } catch (error) { console.error("State provider update lookup failed", error); return {}; }
+}, ["state-provider-updates-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+export const getStateProviderUpdates = cache(getStateProviderUpdatesCached);
 
 
 export type StateCategoryCount = { category: string; count: number };
