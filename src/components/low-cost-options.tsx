@@ -8,7 +8,7 @@ import { providerPath, searchProviders } from "@/lib/providers";
 export async function LowCostOptions({ stateCode, stateName }: { stateCode: string; stateName: string }) {
   const [lowCost, selfPay] = await Promise.all([
     searchProviders({ state: stateCode, specialty: "Low Cost", pageSize: 6 }).catch(() => null),
-    searchProviders({ state: stateCode, insurance: "Cash or self-pay", pageSize: 1 }).catch(() => null),
+    searchProviders({ state: stateCode, insurance: "Cash or self-pay", pageSize: 1, countOnly: true }).catch(() => null),
   ]);
   const lowCostTotal = lowCost?.total || 0;
   const selfPayTotal = selfPay?.total || 0;

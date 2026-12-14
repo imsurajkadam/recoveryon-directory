@@ -57,8 +57,8 @@ export default async function CityPage({ params, searchParams }: { params: Promi
   const [guides, result, medicaid, ...careTotals] = await Promise.all([
     guidesForPlace(state.name).catch(() => []),
     searchProviders({ state: state.code, city, page }),
-    searchProviders({ state: state.code, city, insurance: "Medicaid", pageSize: 1 }),
-    ...cityCareTypes.map((type) => searchProviders({ state: state.code, city, ...careSearchFilter(type), pageSize: 1 })),
+    searchProviders({ state: state.code, city, insurance: "Medicaid", pageSize: 1, countOnly: true }),
+    ...cityCareTypes.map((type) => searchProviders({ state: state.code, city, ...careSearchFilter(type), pageSize: 1, countOnly: true })),
   ]);
   const careLinks = cityCareTypes
     .map((type, index) => ({ type, count: careTotals[index].total }))

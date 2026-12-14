@@ -25,7 +25,7 @@ async function getHomeListings(): Promise<{ listings: Provider[]; total: number;
   try {
     const [top, verified] = await Promise.all([
       searchProviders({ pageSize: 100 }),
-      searchProviders({ verified: true, pageSize: 1 }),
+      searchProviders({ verified: true, pageSize: 1, countOnly: true }),
     ]);
     const seen = new Set<string>();
     const listings = top.providers.filter((provider) => {

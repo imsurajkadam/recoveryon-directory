@@ -30,7 +30,7 @@ export async function generateMetadata({ params, searchParams }: { params: Promi
   const page = parsePage((await searchParams).page);
   const category = careCategories.find((item) => item.slug === slug);
   if (!category) return {};
-  const { total } = await searchProviders({ category: category.name, pageSize: 1 });
+  const { total } = await searchProviders({ category: category.name, pageSize: 1, countOnly: true });
   const count = total > 0 ? `${total.toLocaleString("en-US")} ` : "";
   return {
     title: { absolute: withPageSuffix(fitSeoTitle(`Compare ${count}${category.name}: Costs & Insurance`), page) },

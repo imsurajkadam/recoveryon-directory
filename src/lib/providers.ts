@@ -23,12 +23,13 @@ type ProviderRow = {
 };
 
 /**
- * How long provider data stays cached (seconds): one week. Listings change rarely, almost all page loads
- * come from search crawlers, and the Supabase free plan allows 5 GB of egress a month, so cached data is
- * what keeps the site inside it. These caches survive deployments. To show a listing change sooner, run
- * `vercel cache invalidate --tag providers`.
+ * How long provider data stays cached (seconds): 30 days. Listings change rarely, almost all page loads
+ * come from search crawlers, and the Supabase free plan allows 5 GB of egress a month (the budget is under
+ * 3 GB), so cached data is what keeps the site inside it. These caches survive deployments as long as a
+ * cached function's code is unchanged (its source is part of the cache key). To show a listing change
+ * sooner, run `vercel cache invalidate --tag providers`.
  */
-const PROVIDER_DATA_CACHE_SECONDS = 604800;
+export const PROVIDER_DATA_CACHE_SECONDS = 2592000;
 
 const providerColumns = `id, name, slug, organization_slug, location_slug, description, address, city, state, postal_code, phone, website,
   categories, levels_of_care, insurance, license_summary, accreditation, last_verified_at,
@@ -143,6 +144,8 @@ export type ProviderSearch = {
   sort?: ProviderSort; page?: number; pageSize?: number;
   verified?: boolean;
   city?: string; levels?: string[];
+  /** Only the total is needed: skip reading listing rows (providers comes back empty). */
+  countOnly?: boolean;
 };
 export type ProviderSearchResult = { providers: Provider[]; total: number; page: number; totalPages: number };
 
@@ -171,8 +174,9 @@ export function providerPath(provider: Pick<Provider, "organizationSlug" | "loca
     : `/providers/${provider.organizationSlug}`;
 }
 
-// Directory, city, state, care and insurance pages read ?page= and so render on every request. Caching the
-// structured searches behind them (filters only, no free text) stops each crawler visit from querying the database.
+// Directory, city, state, care and insurance pages read ?page= and so render on every request. Caching every
+// search behind them, free-text ones included (crawlers follow the same search links again and again), stops
+// each crawler visit from querying the database.
 const searchProvidersCached = unstable_cache(
   async (input: ProviderSearch): Promise<ProviderSearchResult> => runProviderSearch(input),
   ["provider-search-v1"],
@@ -180,8 +184,9 @@ const searchProvidersCached = unstable_cache(
 );
 
 export async function searchProviders(input: ProviderSearch = {}): Promise<ProviderSearchResult> {
-  const freeText = Boolean(input.keyword?.trim() || input.location?.trim());
-  return freeText ? runProviderSearch(input) : searchProvidersCached(input);
+  // ilike ignores case, so the same words in any case share one cache entry.
+  const normalize = (value: string | undefined) => value?.trim().replace(/\s+/g, " ").toLowerCase().slice(0, 80) || undefined;
+  return searchProvidersCached({ ...input, keyword: normalize(input.keyword), location: normalize(input.location) });
 }
 
 async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSearchResult> {
@@ -221,6 +226,7 @@ async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSe
     const total = Number(countRows[0]?.count || 0);
     const totalPages = total ? Math.ceil(total / pageSize) : 0;
     const page = totalPages ? Math.min(requestedPage, totalPages) : 1;
+    if (input.countOnly || !total) return { providers: [], total, page, totalPages };
     const rows = await sql.unsafe(
       `select ${providerColumns} from providers where ${where}
        order by ${orderBy[sort]} limit $${params.length + 1} offset $${params.length + 2}`,
@@ -455,7 +461,7 @@ const getStateCategoryCountsCached = unstable_cache(async (stateCode: string): P
 export const getStateCategoryCounts = cache(getStateCategoryCountsCached);
 
 export async function hasPublishedProviders(filter: { state?: string; category?: string }) {
-  return (await searchProviders({ ...filter, pageSize: 1 })).total > 0;
+  return (await searchProviders({ ...filter, pageSize: 1, countOnly: true })).total > 0;
 }
 
 const getDirectoryFacetsCached = unstable_cache(async () => {
@@ -488,7 +494,7 @@ export type SitemapProvider = Pick<Provider,
 >;
 
 // The provider sitemaps list every published listing, so building them reads ~33,000 rows. The rows are
-// cached in chunks for a week (each chunk stays well under the data cache's per-entry size limit), so daily
+// cached in chunks for 30 days (each chunk stays well under the data cache's per-entry size limit), so daily
 // sitemap rebuilds and every deployment reuse them instead of reading the whole table from the database again.
 const SITEMAP_CHUNK_SIZE = 2500;
 

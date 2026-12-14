@@ -23,7 +23,7 @@ function config(careSlug: string) {
 
 export async function nearMeMetadata(careSlug: string): Promise<Metadata> {
   const { page, type } = config(careSlug);
-  const { total } = await searchProviders({ ...careSearchFilter(type), pageSize: 1 });
+  const { total } = await searchProviders({ ...careSearchFilter(type), pageSize: 1, countOnly: true });
   return {
     title: { absolute: fitSeoTitle(`${page.title}: Compare ${total.toLocaleString("en-US")} Listings`) },
     description: fitSeoDescription(`Find ${type.short} near you. Compare ${total.toLocaleString("en-US")} ${type.label.toLowerCase()} across the US by city, insurance, and services, with TreatmentLane Verified listings first.`),
@@ -35,9 +35,9 @@ export async function NearMePage({ careSlug }: { careSlug: string }) {
   const { page, type } = config(careSlug);
   const filter = careSearchFilter(type);
   const [national, verified, medicaid, cities] = await Promise.all([
-    searchProviders({ ...filter, pageSize: 1 }),
+    searchProviders({ ...filter, pageSize: 1, countOnly: true }),
     searchProviders({ ...filter, verified: true, pageSize: 6 }),
-    searchProviders({ ...filter, insurance: "Medicaid", pageSize: 1 }),
+    searchProviders({ ...filter, insurance: "Medicaid", pageSize: 1, countOnly: true }),
     getFilteredCityCounts(filter, 30),
   ]);
   const cityLinks = cities.flatMap((item) => {
