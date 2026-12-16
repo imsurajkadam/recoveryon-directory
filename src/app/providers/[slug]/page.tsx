@@ -10,7 +10,7 @@ import { fitSeoDescription, fitSeoTitle, isProviderIndexable } from "@/lib/provi
 import { stateByCode } from "@/lib/city-pages";
 import { absoluteUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
-import { getProviderByLegacySlug, getProvidersByOrganizationSlug, getNearbyProviders, providerPath } from "@/lib/providers";
+import { getLegacySlugTarget, getProvidersByOrganizationSlug, getNearbyProviders, providerPath } from "@/lib/providers";
 
 export const revalidate = 604800;
 
@@ -35,7 +35,7 @@ function organizationDisplayName(providers: Provider[]) {
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
-  const legacy = await getProviderByLegacySlug(slug);
+  const legacy = await getLegacySlugTarget(slug);
   const providers = await getProvidersByOrganizationSlug(slug);
   if (legacy && legacy.organizationSlug !== slug) return { robots: { index: false, follow: true }, alternates: { canonical: providerPath(legacy) } };
   if (!providers.length) return {};
@@ -68,7 +68,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function OrganizationPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const legacy = await getProviderByLegacySlug(slug);
+  const legacy = await getLegacySlugTarget(slug);
   if (legacy && legacy.organizationSlug !== slug) permanentRedirect(providerPath(legacy));
 
   const providers = await getProvidersByOrganizationSlug(slug);
