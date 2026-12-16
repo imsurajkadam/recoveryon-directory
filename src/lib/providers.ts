@@ -7,16 +7,17 @@ import { getDatabase } from "@/lib/db";
 import { brandImageUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 
+// Fields marked optional are left out of listingColumns (listing cards and link lists never show them).
 type ProviderRow = {
   id: string; name: string; slug: string; organization_slug: string; location_slug: string;
   description: string | null; address: string | null;
-  city: string; state: string; postal_code: string | null; phone: string | null; website: string | null;
+  city: string; state: string; postal_code: string | null; phone: string | null; website?: string | null;
   categories: string[] | null; levels_of_care: string[] | null; insurance: string[] | null;
-  insurance_details: string | null; treatment_types: string[] | null; therapies: string[] | null;
-  amenities: string[] | null; specialties: string[] | null; featured_image_url: string | null; image_urls: string[] | null;
-  price_range: string | null; treatment_duration: string | null; source_rating_value: number | string | null; source_rating_count: number | null;
-  license_summary: string | null; accreditation: string[] | null; last_verified_at: string | null;
-  source_url: string | null; updated_at: string; evidence_score: number;
+  insurance_details?: string | null; treatment_types: string[] | null; therapies?: string[] | null;
+  amenities?: string[] | null; specialties?: string[] | null; featured_image_url: string | null; image_urls?: string[] | null;
+  price_range?: string | null; treatment_duration?: string | null; source_rating_value: number | string | null; source_rating_count: number | null;
+  license_summary?: string | null; accreditation: string[] | null; last_verified_at: string | null;
+  source_url?: string | null; updated_at: string; evidence_score: number;
   verification_status: Provider["verificationStatus"]; is_sponsored: boolean;
   organization_location_count: number | string;
   latitude?: number | string | null; longitude?: number | string | null;
@@ -36,6 +37,23 @@ const providerColumns = `id, name, slug, organization_slug, location_slug, descr
   verification_status, is_sponsored, source_url, updated_at, featured_image_url, image_urls, treatment_types,
   therapies, amenities, specialties, insurance_details, price_range, treatment_duration, source_rating_value, source_rating_count,
   evidence_score, latitude, longitude,
+  (select count(*) from providers organization_locations
+    where organization_locations.organization_slug = providers.organization_slug
+      and organization_locations.publication_status = 'published')::int as organization_location_count`;
+
+/**
+ * Only what listing cards, nearby-provider links and the near-me widget show. Measured on 500 Los Angeles
+ * listings, a full row is about 1.8 KB as text (description, therapies, amenities, specialties, insurance
+ * details, image lists) and this is about 0.9 KB. Search, city and state lists read tens of thousands of rows a
+ * day, so the full row was most of the Supabase egress. The description is cut to what the card's three clamped
+ * lines can show.
+ */
+const listingColumns = `id, name, slug, organization_slug, location_slug,
+  case when length(description) > 320 then left(description, 317) || '...' else description end as description,
+  address, city, state, postal_code, phone,
+  categories, levels_of_care, insurance, accreditation, last_verified_at,
+  verification_status, is_sponsored, updated_at, featured_image_url, treatment_types,
+  source_rating_value, source_rating_count, evidence_score,
   (select count(*) from providers organization_locations
     where organization_locations.organization_slug = providers.organization_slug
       and organization_locations.publication_status = 'published')::int as organization_location_count`;
@@ -85,13 +103,13 @@ function toProvider(row: ProviderRow): Provider {
     id: row.id, name: row.name, slug: row.slug, organizationSlug: row.organization_slug, locationSlug: row.location_slug,
     organizationLocationCount: Number(row.organization_location_count || 1),
     description: row.description, address: normalizeStreetAddress(row.address, row.city, row.state, row.postal_code),
-    city: row.city, state: row.state, postalCode: row.postal_code, phone: row.phone, website: row.website,
+    city: row.city, state: row.state, postalCode: row.postal_code, phone: row.phone, website: row.website ?? null,
     categories: row.categories || [], levelsOfCare: row.levels_of_care || [], insurance: row.insurance || [],
-    insuranceDetails: cleanSourceDetail(row.insurance_details), treatmentTypes: row.treatment_types || [], therapies: row.therapies || [],
+    insuranceDetails: cleanSourceDetail(row.insurance_details ?? null), treatmentTypes: row.treatment_types || [], therapies: row.therapies || [],
     amenities: row.amenities || [], specialties: row.specialties || [], featuredImageUrl: normalizeProviderImageUrl(row.featured_image_url),
-    imageUrls: rankImages((row.image_urls || []).map((image) => normalizeProviderImageUrl(image)).filter((image): image is string => Boolean(image))), priceRange: row.price_range, treatmentDuration: row.treatment_duration,
+    imageUrls: rankImages((row.image_urls || []).map((image) => normalizeProviderImageUrl(image)).filter((image): image is string => Boolean(image))), priceRange: row.price_range ?? null, treatmentDuration: row.treatment_duration ?? null,
     sourceRatingValue: row.source_rating_value === null ? null : Number(row.source_rating_value), sourceRatingCount: row.source_rating_count,
-    licenseSummary: row.license_summary, accreditation: row.accreditation || [], reportedAccreditation: [], reportedLicensing: [], sourceUrl: row.source_url, lastVerifiedAt: row.last_verified_at,
+    licenseSummary: row.license_summary ?? null, accreditation: row.accreditation || [], reportedAccreditation: [], reportedLicensing: [], sourceUrl: row.source_url ?? null, lastVerifiedAt: row.last_verified_at,
     updatedAt: row.updated_at, evidenceScore: row.evidence_score, verificationStatus: row.verification_status,
     isSponsored: row.is_sponsored,
     latitude: row.latitude === null || row.latitude === undefined ? null : Number(row.latitude),
@@ -228,7 +246,7 @@ async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSe
     const page = totalPages ? Math.min(requestedPage, totalPages) : 1;
     if (input.countOnly || !total) return { providers: [], total, page, totalPages };
     const rows = await sql.unsafe(
-      `select ${providerColumns} from providers where ${where}
+      `select ${listingColumns} from providers where ${where}
        order by ${orderBy[sort]} limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, pageSize, (page - 1) * pageSize],
     );
@@ -254,7 +272,7 @@ export async function searchNearestProviders(lat: number, lng: number, filter: N
   const run = async (boxDegrees: number | null) => {
     const box = boxDegrees ? ` and latitude between $1 - ${boxDegrees} and $1 + ${boxDegrees} and longitude between $2 - ${boxDegrees * 1.5} and $2 + ${boxDegrees * 1.5}` : "";
     const rows = await sql.unsafe(
-      `select ${providerColumns}, ${distance} as distance_miles from providers where ${clauses.join(" and ")}${box}
+      `select ${listingColumns}, ${distance} as distance_miles from providers where ${clauses.join(" and ")}${box}
        order by distance_miles limit $${params.length + 1}`,
       [...params, limit],
     );
@@ -287,6 +305,29 @@ const getProviderByLegacySlugCached = unstable_cache(async (slug: string): Promi
   } catch (error) { console.error("Legacy provider lookup failed", error); throw error; }
 }, ["provider-by-legacy-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByLegacySlug = cache(getProviderByLegacySlugCached);
+
+export type LegacySlugTarget = Pick<Provider, "organizationSlug" | "locationSlug" | "organizationLocationCount">;
+
+// The organization page only needs to know where an old listing slug now lives, to redirect it. Reading the
+// whole row for that, on every one of 33,000+ provider pages, repeated the row the page reads anyway.
+const getLegacySlugTargetCached = unstable_cache(async (slug: string): Promise<LegacySlugTarget | null> => {
+  const sql = getDatabase();
+  if (!sql) return null;
+  try {
+    const rows = await sql`select organization_slug, location_slug,
+        (select count(*) from providers organization_locations
+          where organization_locations.organization_slug = providers.organization_slug
+            and organization_locations.publication_status = 'published')::int as organization_location_count
+      from providers where slug = ${slug} and publication_status = 'published' limit 1`;
+    const row = rows[0];
+    return row ? {
+      organizationSlug: String(row.organization_slug),
+      locationSlug: String(row.location_slug),
+      organizationLocationCount: Number(row.organization_location_count || 1),
+    } : null;
+  } catch (error) { console.error("Legacy slug lookup failed", error); throw error; }
+}, ["legacy-slug-target-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+export const getLegacySlugTarget = cache(getLegacySlugTargetCached);
 
 const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug: string, locationSlug: string): Promise<Provider | null> => {
   const sql = getDatabase();
@@ -327,7 +368,7 @@ const getTopCityProvidersCached = unstable_cache(async (city: string, state: str
   if (!sql) return [];
   try {
     const rows = await sql.unsafe(
-      `select ${providerColumns} from providers
+      `select ${listingColumns} from providers
        where publication_status = 'published' and state = $1 and city = $2
        order by ${orderBy.recommended} limit 7`,
       [state, city],
@@ -341,7 +382,7 @@ const getTopStateProvidersCached = unstable_cache(async (state: string): Promise
   if (!sql) return [];
   try {
     const rows = await sql.unsafe(
-      `select ${providerColumns} from providers
+      `select ${listingColumns} from providers
        where publication_status = 'published' and state = $1
        order by ${orderBy.recommended} limit 13`,
       [state],
