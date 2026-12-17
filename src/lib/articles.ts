@@ -1,7 +1,7 @@
 import "server-only";
 
 import { timingSafeEqual } from "node:crypto";
-import { unstable_cache } from "next/cache";
+import { stableCache } from "@/lib/stable-cache";
 import { getDatabase } from "@/lib/db";
 
 // Blocks an article can be built from. Older articles only use heading, paragraph, list and callout.
@@ -130,7 +130,7 @@ const ARTICLE_CACHE_SECONDS = 86400;
 
 // Every column except thumbnail_base64: the page links to the thumbnail route instead of embedding the image,
 // and reading the base64 image on every article render made each one several times larger.
-const getPublishedArticleBySlugCached = unstable_cache(async (slug: string): Promise<PublishedArticle | null> => {
+const getPublishedArticleBySlugCached = stableCache(async (slug: string): Promise<PublishedArticle | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   const rows = await sql`select id, content_unit_id, slug, title, excerpt, seo_title, meta_description,
@@ -145,7 +145,7 @@ export async function getPublishedArticleBySlug(slug: string) {
   return getPublishedArticleBySlugCached(slug);
 }
 
-const getPublishedArticleSummariesCached = unstable_cache(async (): Promise<PublishedArticle[]> => {
+const getPublishedArticleSummariesCached = stableCache(async (): Promise<PublishedArticle[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   const rows = await sql`select id, slug, title, excerpt, seo_title, meta_description,

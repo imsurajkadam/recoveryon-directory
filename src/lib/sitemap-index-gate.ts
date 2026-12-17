@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { stableCache } from "@/lib/stable-cache";
 import { getDatabase } from "@/lib/db";
 
 /**
@@ -9,7 +9,7 @@ import { getDatabase } from "@/lib/db";
  * or a verification status above "listed". Change both together. Only the failing slugs are read
  * (about 40% of listings), cached for 30 days like the rest of the provider data.
  */
-const getGatedOutKeysCached = unstable_cache(async (): Promise<string[]> => {
+const getGatedOutKeysCached = stableCache(async (): Promise<string[]> => {
   if (process.env.PROVIDER_INDEX_GATE === "off") return [];
   const sql = getDatabase();
   if (!sql) return [];
