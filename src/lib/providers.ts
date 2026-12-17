@@ -1,7 +1,7 @@
 import "server-only";
 import { isSourceImage, rankImages } from "@/lib/images";
 
-import { unstable_cache } from "next/cache";
+import { stableCache } from "@/lib/stable-cache";
 import { cache } from "react";
 import { getDatabase } from "@/lib/db";
 import { brandImageUrl } from "@/lib/site";
@@ -26,9 +26,9 @@ type ProviderRow = {
 /**
  * How long provider data stays cached (seconds): 30 days. Listings change rarely, almost all page loads
  * come from search crawlers, and the Supabase free plan allows 5 GB of egress a month (the budget is under
- * 3 GB), so cached data is what keeps the site inside it. These caches survive deployments as long as a
- * cached function's code is unchanged (its source is part of the cache key). To show a listing change
- * sooner, run `vercel cache invalidate --tag providers`.
+ * 3 GB), so cached data is what keeps the site inside it. stableCache keys each cache by its name and version
+ * only, so the caches survive every deployment: bump a function's version ("-v3" to "-v4") when its query or
+ * returned shape changes. To show a listing change sooner, run `vercel cache invalidate --tag providers`.
  */
 export const PROVIDER_DATA_CACHE_SECONDS = 2592000;
 
@@ -195,7 +195,7 @@ export function providerPath(provider: Pick<Provider, "organizationSlug" | "loca
 // Directory, city, state, care and insurance pages read ?page= and so render on every request. Caching every
 // search behind them, free-text ones included (crawlers follow the same search links again and again), stops
 // each crawler visit from querying the database.
-const searchProvidersCached = unstable_cache(
+const searchProvidersCached = stableCache(
   async (input: ProviderSearch): Promise<ProviderSearchResult> => runProviderSearch(input),
   ["provider-search-v1"],
   { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] },
@@ -259,8 +259,24 @@ async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSe
 
 export type NearbyFilter = { category?: string; levels?: string[] };
 
-/** Published listings nearest to a point (miles), using stored latitude/longitude. */
+/**
+ * Published listings nearest to a point (miles), using stored latitude/longitude. The near-me widget asks for
+ * this on every page view (from the browser's or the visitor's IP location), so the point is rounded to 0.05
+ * degrees (about 3 miles) and each rounded point is cached: nearby visitors share one database read.
+ */
 export async function searchNearestProviders(lat: number, lng: number, filter: NearbyFilter, limit = 6): Promise<Array<Provider & { distanceMiles: number }>> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return [];
+  const round = (value: number) => Math.round(value * 20) / 20;
+  return searchNearestProvidersCached(round(lat), round(lng), { category: filter.category, levels: filter.levels }, limit);
+}
+
+const searchNearestProvidersCached = stableCache(
+  async (lat: number, lng: number, filter: NearbyFilter, limit: number) => runNearestProviderSearch(lat, lng, filter, limit),
+  ["nearest-providers-v1"],
+  { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] },
+);
+
+async function runNearestProviderSearch(lat: number, lng: number, filter: NearbyFilter, limit: number): Promise<Array<Provider & { distanceMiles: number }>> {
   const sql = getDatabase();
   if (!sql || !Number.isFinite(lat) || !Number.isFinite(lng)) return [];
   const clauses = ["publication_status = 'published'", "latitude is not null", "longitude is not null"];
@@ -286,17 +302,21 @@ export async function searchNearestProviders(lat: number, lng: number, filter: N
 
 /** Center point for a US ZIP code, taken from listings in that ZIP. */
 export async function getZipCenter(zip: string): Promise<{ lat: number; lng: number; city: string; state: string } | null> {
-  const sql = getDatabase();
-  if (!sql || !/^\d{5}$/.test(zip)) return null;
-  try {
-    const rows = await sql`select avg(latitude) as lat, avg(longitude) as lng, min(city) as city, min(state) as state
-      from providers where publication_status = 'published' and left(postal_code, 5) = ${zip} and latitude is not null`;
-    const row = rows[0];
-    return row?.lat ? { lat: Number(row.lat), lng: Number(row.lng), city: String(row.city), state: String(row.state) } : null;
-  } catch (error) { console.error("ZIP center lookup failed", error); return null; }
+  if (!/^\d{5}$/.test(zip)) return null;
+  try { return await getZipCenterCached(zip); } catch (error) { console.error("ZIP center lookup failed", error); return null; }
 }
 
-const getProviderByLegacySlugCached = unstable_cache(async (slug: string): Promise<Provider | null> => {
+const getZipCenterCached = stableCache(async (zip: string): Promise<{ lat: number; lng: number; city: string; state: string } | null> => {
+  const sql = getDatabase();
+  if (!sql) return null;
+  // Errors are thrown, not returned as null, so a failed lookup is never cached.
+  const rows = await sql`select avg(latitude) as lat, avg(longitude) as lng, min(city) as city, min(state) as state
+    from providers where publication_status = 'published' and left(postal_code, 5) = ${zip} and latitude is not null`;
+  const row = rows[0];
+  return row?.lat ? { lat: Number(row.lat), lng: Number(row.lng), city: String(row.city), state: String(row.state) } : null;
+}, ["zip-center-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
+
+const getProviderByLegacySlugCached = stableCache(async (slug: string): Promise<Provider | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   try {
@@ -310,7 +330,7 @@ export type LegacySlugTarget = Pick<Provider, "organizationSlug" | "locationSlug
 
 // The organization page only needs to know where an old listing slug now lives, to redirect it. Reading the
 // whole row for that, on every one of 33,000+ provider pages, repeated the row the page reads anyway.
-const getLegacySlugTargetCached = unstable_cache(async (slug: string): Promise<LegacySlugTarget | null> => {
+const getLegacySlugTargetCached = stableCache(async (slug: string): Promise<LegacySlugTarget | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   try {
@@ -329,7 +349,7 @@ const getLegacySlugTargetCached = unstable_cache(async (slug: string): Promise<L
 }, ["legacy-slug-target-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getLegacySlugTarget = cache(getLegacySlugTargetCached);
 
-const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug: string, locationSlug: string): Promise<Provider | null> => {
+const getProviderByCanonicalPathCached = stableCache(async (organizationSlug: string, locationSlug: string): Promise<Provider | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   try {
@@ -343,7 +363,7 @@ const getProviderByCanonicalPathCached = unstable_cache(async (organizationSlug:
 }, ["provider-by-canonical-path-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByCanonicalPath = cache(getProviderByCanonicalPathCached);
 
-const getProvidersByOrganizationSlugCached = unstable_cache(async (organizationSlug: string): Promise<Provider[]> => {
+const getProvidersByOrganizationSlugCached = stableCache(async (organizationSlug: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -363,7 +383,7 @@ export const getProvidersByOrganizationSlug = cache(getProvidersByOrganizationSl
 // provider itself. Returns an empty list when nothing else is published.
 // The top listings in a city and in a state, cached once and shared by every provider page there. Fetching a
 // separate "nearby" list for each of 33,000+ pages read the same rows from the database again and again.
-const getTopCityProvidersCached = unstable_cache(async (city: string, state: string): Promise<Provider[]> => {
+const getTopCityProvidersCached = stableCache(async (city: string, state: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -377,7 +397,7 @@ const getTopCityProvidersCached = unstable_cache(async (city: string, state: str
   } catch (error) { console.error("City top provider lookup failed", error); throw error; }
 }, ["top-city-providers-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 
-const getTopStateProvidersCached = unstable_cache(async (state: string): Promise<Provider[]> => {
+const getTopStateProvidersCached = stableCache(async (state: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -406,7 +426,7 @@ export const getNearbyProviders = cache(getNearbyProvidersShared);
 
 export type StateCityCount = { city: string; count: number };
 
-const getStateTopCitiesCached = unstable_cache(async (stateCode: string): Promise<StateCityCount[]> => {
+const getStateTopCitiesCached = stableCache(async (stateCode: string): Promise<StateCityCount[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -421,7 +441,7 @@ export const getStateTopCities = cache(getStateTopCitiesCached);
 
 export type StateCity = { city: string; count: number };
 
-const getStateCitiesCached = unstable_cache(async (stateCode: string): Promise<StateCity[]> => {
+const getStateCitiesCached = stableCache(async (stateCode: string): Promise<StateCity[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -438,7 +458,7 @@ export type FilteredCityCount = { state: string; city: string; count: number };
 export type CityCountFilter = { state?: string; insurance?: string; category?: string; levels?: string[] };
 
 /** Cities ranked by how many published listings match a filter (state, insurance, care category or levels). */
-const getFilteredCityCountsCached = unstable_cache(async (filter: CityCountFilter, limit: number): Promise<FilteredCityCount[]> => {
+const getFilteredCityCountsCached = stableCache(async (filter: CityCountFilter, limit: number): Promise<FilteredCityCount[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   const clauses = ["publication_status = 'published'", "city is not null", "city <> ''"];
@@ -461,7 +481,7 @@ export const getFilteredCityCounts = cache(getFilteredCityCountsCached);
 
 export type CityCount = { state: string; city: string; count: number; updatedAt: string };
 
-const getCitiesWithMinListingsCached = unstable_cache(async (minListings: number): Promise<CityCount[]> => {
+const getCitiesWithMinListingsCached = stableCache(async (minListings: number): Promise<CityCount[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -475,7 +495,7 @@ const getCitiesWithMinListingsCached = unstable_cache(async (minListings: number
 }, ["cities-with-min-listings"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getCitiesWithMinListings = cache(getCitiesWithMinListingsCached);
 
-const getLatestProviderUpdateCached = unstable_cache(async (): Promise<string | null> => {
+const getLatestProviderUpdateCached = stableCache(async (): Promise<string | null> => {
   const sql = getDatabase();
   if (!sql) return null;
   try {
@@ -488,7 +508,7 @@ export const getLatestProviderUpdate = cache(getLatestProviderUpdateCached);
 
 export type StateCategoryCount = { category: string; count: number };
 
-const getStateCategoryCountsCached = unstable_cache(async (stateCode: string): Promise<StateCategoryCount[]> => {
+const getStateCategoryCountsCached = stableCache(async (stateCode: string): Promise<StateCategoryCount[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -505,7 +525,7 @@ export async function hasPublishedProviders(filter: { state?: string; category?:
   return (await searchProviders({ ...filter, pageSize: 1, countOnly: true })).total > 0;
 }
 
-const getDirectoryFacetsCached = unstable_cache(async () => {
+const getDirectoryFacetsCached = stableCache(async () => {
   const sql = getDatabase();
   const empty = { states: [] as string[], categories: [] as string[], insurance: [] as string[], levels: [] as string[], specialties: [] as string[] };
   if (!sql) return empty;
@@ -539,7 +559,7 @@ export type SitemapProvider = Pick<Provider,
 // sitemap rebuilds and every deployment reuse them instead of reading the whole table from the database again.
 const SITEMAP_CHUNK_SIZE = 2500;
 
-const getSitemapProviderCountCached = unstable_cache(async (): Promise<number> => {
+const getSitemapProviderCountCached = stableCache(async (): Promise<number> => {
   const sql = getDatabase();
   if (!sql) return 0;
   const rows = await sql`select count(*)::int as count from providers
@@ -547,7 +567,7 @@ const getSitemapProviderCountCached = unstable_cache(async (): Promise<number> =
   return Number(rows[0]?.count || 0);
 }, ["sitemap-provider-count-v1"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 
-const getSitemapProviderChunkCached = unstable_cache(async (chunk: number): Promise<SitemapProvider[]> => {
+const getSitemapProviderChunkCached = stableCache(async (chunk: number): Promise<SitemapProvider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
@@ -591,7 +611,7 @@ export async function getSitemapProviders(): Promise<SitemapProvider[]> {
 
 export type DirectoryOverview = { total: number; verified: number; cities: number; byState: Record<string, number>; byCategory: Record<string, number> };
 
-const getDirectoryOverviewCached = unstable_cache(async (): Promise<DirectoryOverview> => {
+const getDirectoryOverviewCached = stableCache(async (): Promise<DirectoryOverview> => {
   const empty: DirectoryOverview = { total: 0, verified: 0, cities: 0, byState: {}, byCategory: {} };
   const sql = getDatabase();
   if (!sql) return empty;
