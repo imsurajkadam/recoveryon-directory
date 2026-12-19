@@ -47,9 +47,10 @@ export function getDatabase() {
   // to eight small lookups at once, and with max 5 each server opened five connections for them; three is
   // plenty for queries that take milliseconds. Query stats on 19 Dec 2026 showed a new connection for about
   // every second cache miss, because crawler misses often arrive more than a minute apart, so idle connections
-  // are now kept for five minutes and a warm server reuses them instead of logging in again.
+  // are now kept for four minutes and a warm server reuses them instead of logging in again. Four minutes stays
+  // under the common 350-second network idle timeouts, so a kept connection is not silently dropped.
   client = url ? postgres(url, {
-    max: 3, prepare: false, connect_timeout: 15, idle_timeout: 300, fetch_types: false,
+    max: 3, prepare: false, connect_timeout: 15, idle_timeout: 240, fetch_types: false,
     types: {
       textArray: { to: 1009, from: [1009, 1015, 2951], serialize: serializePgArray, parse: parsePgArray },
     },
