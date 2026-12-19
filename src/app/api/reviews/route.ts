@@ -49,6 +49,22 @@ const getApprovedReviews = stableCache(async (providerId: string) => {
   }
 }, ["approved-reviews-v1"], { revalidate: 86400, tags: ["reviews"] });
 
+// Which listings have any approved review at all: one small list, cached for a day and shared by every listing.
+// Almost no listing has reviews yet, so the per-listing lookup above would mostly open a database connection
+// (several KB of handshake for every cold server) only to find nothing. Listings not on this list answer
+// with an empty list straight away.
+const getReviewedProviderIds = stableCache(async (): Promise<string[]> => {
+  const sql = getDatabase();
+  if (!sql) return [];
+  try {
+    const rows = await sql`select distinct provider_id::text as id from reviews where status = 'approved'`;
+    return rows.map((row) => String(row.id).toLowerCase());
+  } catch (error) {
+    if ((error as { code?: string }).code === "42P01") return [];
+    throw error;
+  }
+}, ["reviewed-provider-ids-v1"], { revalidate: 86400, tags: ["reviews"] });
+
 const cdnCache = { headers: { "Cache-Control": "public, s-maxage=86400, stale-while-revalidate=604800" } };
 
 export async function GET(request: NextRequest) {
@@ -56,7 +72,9 @@ export async function GET(request: NextRequest) {
   const providerId = searchParams.get("providerId");
   if (!providerId || !/^[0-9a-f-]{36}$/i.test(providerId)) return NextResponse.json({ error: "providerId required" }, { status: 400 });
   try {
-    return NextResponse.json({ reviews: await getApprovedReviews(providerId.toLowerCase()) }, cdnCache);
+    const id = providerId.toLowerCase();
+    if (!(await getReviewedProviderIds()).includes(id)) return NextResponse.json({ reviews: [] }, cdnCache);
+    return NextResponse.json({ reviews: await getApprovedReviews(id) }, cdnCache);
   } catch (error) {
     console.error("Review lookup failed", error);
     return NextResponse.json({ reviews: [] });

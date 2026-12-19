@@ -5,12 +5,55 @@ import { removeEmDashes } from "@/lib/text";
 
 let client: ReturnType<typeof postgres> | null | undefined;
 
+/** Reads a one-dimensional Postgres array in text form, such as {a,"b c",NULL}. */
+export function parsePgArray(value: string): (string | null)[] {
+  if (value === "{}") return [];
+  const out: (string | null)[] = [];
+  let i = 1;
+  while (i < value.length - 1) {
+    if (value[i] === '"') {
+      let item = "";
+      i += 1;
+      while (i < value.length && value[i] !== '"') {
+        if (value[i] === "\\") i += 1;
+        item += value[i];
+        i += 1;
+      }
+      out.push(item);
+      i += 2; // closing quote and comma
+    } else {
+      const end = value.indexOf(",", i);
+      const raw = value.slice(i, end === -1 ? value.length - 1 : end);
+      out.push(raw === "NULL" ? null : raw);
+      i = end === -1 ? value.length : end + 1;
+    }
+  }
+  return out;
+}
+
+function serializePgArray(value: unknown): string {
+  if (!Array.isArray(value)) return String(value);
+  return `{${value.map((item) => item === null || item === undefined ? "NULL" : `"${String(item).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")}}`;
+}
+
 export function getDatabase() {
   if (client !== undefined) return client;
   const url = process.env.DATABASE_URL;
-  // Each new connection first downloads the database's type list (needed to read array columns). Keeping
-  // idle connections for a minute lets a warm server reuse them instead of reconnecting for every request.
-  client = url ? postgres(url, { max: 5, prepare: false, connect_timeout: 15, idle_timeout: 60 }) : null;
+  // postgres.js normally downloads the database's whole type list (about 380 rows) on every new connection,
+  // only to learn how to read array columns. Serverless instances open thousands of connections a day, so
+  // that download alone was about 7% of the Supabase egress. The only arrays used here are text[] and varchar[]
+  // columns and uuid[] parameters, so they are read and written directly instead (fetch_types: false).
+  // Every connection also costs a TLS and login handshake of several KB. A page that misses the cache runs up
+  // to eight small lookups at once, and with max 5 each server opened five connections for them; three is
+  // plenty for queries that take milliseconds. Query stats on 19 Dec 2026 showed a new connection for about
+  // every second cache miss, because crawler misses often arrive more than a minute apart, so idle connections
+  // are now kept for five minutes and a warm server reuses them instead of logging in again.
+  client = url ? postgres(url, {
+    max: 3, prepare: false, connect_timeout: 15, idle_timeout: 300, fetch_types: false,
+    types: {
+      textArray: { to: 1009, from: [1009, 1015, 2951], serialize: serializePgArray, parse: parsePgArray },
+    },
+  }) : null;
   return client;
 }
 
