@@ -7,21 +7,33 @@ import { getDatabase } from "@/lib/db";
 import { brandImageUrl } from "@/lib/site";
 import type { Provider } from "@/lib/types";
 
-// Fields marked optional are left out of listingColumns (listing cards and link lists never show them).
+// Optional fields are left out of listingColumns (listing cards never show them) or nearbyColumns (nearby links
+// show only the name, place and care type).
 type ProviderRow = {
   id: string; name: string; slug: string; organization_slug: string; location_slug: string;
-  description: string | null; address: string | null;
-  city: string; state: string; postal_code: string | null; phone: string | null; website?: string | null;
-  categories: string[] | null; levels_of_care: string[] | null; insurance: string[] | null;
+  description?: string | null; address?: string | null;
+  city: string; state: string; postal_code?: string | null; phone?: string | null; website?: string | null;
+  categories: string[] | null; levels_of_care: string[] | null; insurance?: string[] | null;
   insurance_details?: string | null; treatment_types: string[] | null; therapies?: string[] | null;
-  amenities?: string[] | null; specialties?: string[] | null; featured_image_url: string | null; image_urls?: string[] | null;
-  price_range?: string | null; treatment_duration?: string | null; source_rating_value: number | string | null; source_rating_count: number | null;
-  license_summary?: string | null; accreditation: string[] | null; last_verified_at: string | null;
-  source_url?: string | null; updated_at: string; evidence_score: number;
-  verification_status: Provider["verificationStatus"]; is_sponsored: boolean;
+  amenities?: string[] | null; specialties?: string[] | null; featured_image_url?: string | null; image_urls?: string[] | null;
+  price_range?: string | null; treatment_duration?: string | null; source_rating_value?: number | string | null; source_rating_count?: number | null;
+  license_summary?: string | null; accreditation?: string[] | null; last_verified_at?: string | null;
+  source_url?: string | null; updated_at?: string; evidence_score?: number;
+  verification_status?: Provider["verificationStatus"]; is_sponsored?: boolean;
   organization_location_count: number | string;
   latitude?: number | string | null; longitude?: number | string | null;
+  /** SAMHSA service codes for high-confidence matches (see reportedCodesColumn); absent from nearby-link rows. */
+  reported_codes?: string | null;
 };
+
+/**
+ * Facility-reported accreditation and licensing codes from the matched SAMHSA record, read in the same query
+ * as the listing. Only the short code string leaves the database (source_data itself is large), and only for
+ * high-confidence or SAMHSA-only matches. This used to be a second query after every listing lookup: over
+ * 160,000 extra round trips, each with its own column description and protocol overhead.
+ */
+const reportedCodesColumn = `case when source_data->'masterRows'->0->>'Match Confidence' in ('high', 'unique_samhsa')
+    then source_data->'masterRows'->0->>'Samhsa Service Codes Named' end as reported_codes`;
 
 /**
  * How long provider data stays cached (seconds): 30 days. Listings change rarely, almost all page loads
@@ -36,7 +48,7 @@ const providerColumns = `id, name, slug, organization_slug, location_slug, descr
   categories, levels_of_care, insurance, license_summary, accreditation, last_verified_at,
   verification_status, is_sponsored, source_url, updated_at, featured_image_url, image_urls, treatment_types,
   therapies, amenities, specialties, insurance_details, price_range, treatment_duration, source_rating_value, source_rating_count,
-  evidence_score, latitude, longitude,
+  evidence_score, latitude, longitude, ${reportedCodesColumn},
   (select count(*) from providers organization_locations
     where organization_locations.organization_slug = providers.organization_slug
       and organization_locations.publication_status = 'published')::int as organization_location_count`;
@@ -53,7 +65,18 @@ const listingColumns = `id, name, slug, organization_slug, location_slug,
   address, city, state, postal_code, phone,
   categories, levels_of_care, insurance, accreditation, last_verified_at,
   verification_status, is_sponsored, updated_at, featured_image_url, treatment_types,
-  source_rating_value, source_rating_count, evidence_score,
+  source_rating_value, source_rating_count, evidence_score, ${reportedCodesColumn},
+  (select count(*) from providers organization_locations
+    where organization_locations.organization_slug = providers.organization_slug
+      and organization_locations.publication_status = 'published')::int as organization_location_count`;
+
+/**
+ * Only what the "Other providers near ..." links on a listing page show: the name, the link, the place and the
+ * first care type. These lists (top 7 in a city, top 13 in a state) are read once per city and state, and a
+ * full listing card row is about five times larger than these fields.
+ */
+const nearbyColumns = `id, name, slug, organization_slug, location_slug, city, state,
+  categories, levels_of_care, treatment_types,
   (select count(*) from providers organization_locations
     where organization_locations.organization_slug = providers.organization_slug
       and organization_locations.publication_status = 'published')::int as organization_location_count`;
@@ -98,25 +121,6 @@ function cleanSourceDetail(value: string | null) {
   return copiedCallToAction.test(value) ? null : value;
 }
 
-function toProvider(row: ProviderRow): Provider {
-  return {
-    id: row.id, name: row.name, slug: row.slug, organizationSlug: row.organization_slug, locationSlug: row.location_slug,
-    organizationLocationCount: Number(row.organization_location_count || 1),
-    description: row.description, address: normalizeStreetAddress(row.address, row.city, row.state, row.postal_code),
-    city: row.city, state: row.state, postalCode: row.postal_code, phone: row.phone, website: row.website ?? null,
-    categories: row.categories || [], levelsOfCare: row.levels_of_care || [], insurance: row.insurance || [],
-    insuranceDetails: cleanSourceDetail(row.insurance_details ?? null), treatmentTypes: row.treatment_types || [], therapies: row.therapies || [],
-    amenities: row.amenities || [], specialties: row.specialties || [], featuredImageUrl: normalizeProviderImageUrl(row.featured_image_url),
-    imageUrls: rankImages((row.image_urls || []).map((image) => normalizeProviderImageUrl(image)).filter((image): image is string => Boolean(image))), priceRange: row.price_range ?? null, treatmentDuration: row.treatment_duration ?? null,
-    sourceRatingValue: row.source_rating_value === null ? null : Number(row.source_rating_value), sourceRatingCount: row.source_rating_count,
-    licenseSummary: row.license_summary ?? null, accreditation: row.accreditation || [], reportedAccreditation: [], reportedLicensing: [], sourceUrl: row.source_url ?? null, lastVerifiedAt: row.last_verified_at,
-    updatedAt: row.updated_at, evidenceScore: row.evidence_score, verificationStatus: row.verification_status,
-    isSponsored: row.is_sponsored,
-    latitude: row.latitude === null || row.latitude === undefined ? null : Number(row.latitude),
-    longitude: row.longitude === null || row.longitude === undefined ? null : Number(row.longitude),
-  };
-}
-
 const samhsaAccreditationCodes: Record<string, string> = {
   JC: "The Joint Commission", CARF: "CARF International", COA: "Council on Accreditation",
   NCQA: "National Committee for Quality Assurance", HFAP: "Healthcare Facilities Accreditation Program",
@@ -125,34 +129,35 @@ const samhsaLicensingCodes: Record<string, string> = {
   STDH: "State department of health", STMH: "State mental health department", HLA: "Hospital licensing authority",
 };
 
-/**
- * Adds facility-reported accreditation and licensing from the matched SAMHSA record.
- * Runs as a second query by primary key so the large source_data column is only read
- * for the rows on the page, and only for high-confidence or SAMHSA-only matches.
- */
-async function attachReportedCredentials<T extends Provider>(providers: T[]): Promise<T[]> {
-  const sql = getDatabase();
-  if (!sql || !providers.length) return providers;
-  try {
-    const rows = await sql.unsafe(
-      `select id, source_data->'masterRows'->0->>'Samhsa Service Codes Named' as codes from providers
-       where id = any($1::uuid[]) and source_data->'masterRows'->0->>'Match Confidence' in ('high', 'unique_samhsa')`,
-      [providers.map((provider) => provider.id)],
-    );
-    const codesById = new Map(rows.map((row) => [String(row.id), new Set(String(row.codes || "").split(/[;|]/).map((code) => code.trim()))]));
-    return providers.map((provider) => {
-      const codes = codesById.get(provider.id);
-      if (!codes) return provider;
-      return {
-        ...provider,
-        reportedAccreditation: Object.entries(samhsaAccreditationCodes).filter(([code]) => codes.has(code)).map(([, label]) => label),
-        reportedLicensing: Object.entries(samhsaLicensingCodes).filter(([code]) => codes.has(code)).map(([, label]) => label),
-      };
-    });
-  } catch (error) {
-    console.error("Reported credential lookup failed", error);
-    return providers;
-  }
+function reportedCredentials(codesValue: string | null | undefined) {
+  if (!codesValue) return { reportedAccreditation: [], reportedLicensing: [] };
+  const codes = new Set(String(codesValue).split(/[;|]/).map((code) => code.trim()));
+  return {
+    reportedAccreditation: Object.entries(samhsaAccreditationCodes).filter(([code]) => codes.has(code)).map(([, label]) => label),
+    reportedLicensing: Object.entries(samhsaLicensingCodes).filter(([code]) => codes.has(code)).map(([, label]) => label),
+  };
+}
+
+// Rows can leave out columns (nearby links read only a few, and other organization locations skip the long
+// fields), so every field falls back to an empty value.
+function toProvider(row: ProviderRow): Provider {
+  const { reportedAccreditation, reportedLicensing } = reportedCredentials(row.reported_codes);
+  return {
+    id: row.id, name: row.name, slug: row.slug, organizationSlug: row.organization_slug, locationSlug: row.location_slug,
+    organizationLocationCount: Number(row.organization_location_count || 1),
+    description: row.description ?? null, address: normalizeStreetAddress(row.address ?? null, row.city, row.state, row.postal_code ?? null),
+    city: row.city, state: row.state, postalCode: row.postal_code ?? null, phone: row.phone ?? null, website: row.website ?? null,
+    categories: row.categories || [], levelsOfCare: row.levels_of_care || [], insurance: row.insurance || [],
+    insuranceDetails: cleanSourceDetail(row.insurance_details ?? null), treatmentTypes: row.treatment_types || [], therapies: row.therapies || [],
+    amenities: row.amenities || [], specialties: row.specialties || [], featuredImageUrl: normalizeProviderImageUrl(row.featured_image_url ?? null),
+    imageUrls: rankImages((row.image_urls || []).map((image) => normalizeProviderImageUrl(image)).filter((image): image is string => Boolean(image))), priceRange: row.price_range ?? null, treatmentDuration: row.treatment_duration ?? null,
+    sourceRatingValue: row.source_rating_value === null || row.source_rating_value === undefined ? null : Number(row.source_rating_value), sourceRatingCount: row.source_rating_count ?? null,
+    licenseSummary: row.license_summary ?? null, accreditation: row.accreditation || [], reportedAccreditation, reportedLicensing, sourceUrl: row.source_url ?? null, lastVerifiedAt: row.last_verified_at ?? null,
+    updatedAt: row.updated_at ?? "", evidenceScore: row.evidence_score ?? 0, verificationStatus: row.verification_status ?? "listed",
+    isSponsored: Boolean(row.is_sponsored),
+    latitude: row.latitude === null || row.latitude === undefined ? null : Number(row.latitude),
+    longitude: row.longitude === null || row.longitude === undefined ? null : Number(row.longitude),
+  };
 }
 
 export type ProviderSort = "recommended" | "recently-verified" | "most-reviewed" | "highest-rated" | "alphabetical";
@@ -250,7 +255,7 @@ async function runProviderSearch(input: ProviderSearch = {}): Promise<ProviderSe
        order by ${orderBy[sort]} limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, pageSize, (page - 1) * pageSize],
     );
-    return { providers: await attachReportedCredentials((rows as unknown as ProviderRow[]).map(toProvider)), total, page, totalPages };
+    return { providers: (rows as unknown as ProviderRow[]).map(toProvider), total, page, totalPages };
   } catch (error) {
     console.error("Provider search failed", error);
     throw error;
@@ -292,7 +297,7 @@ async function runNearestProviderSearch(lat: number, lng: number, filter: Nearby
        order by distance_miles limit $${params.length + 1}`,
       [...params, limit],
     );
-    return attachReportedCredentials(rows.map((row) => ({ ...toProvider(row as unknown as ProviderRow), distanceMiles: Number(row.distance_miles) })));
+    return rows.map((row) => ({ ...toProvider(row as unknown as ProviderRow), distanceMiles: Number(row.distance_miles) }));
   };
   try {
     const near = await run(2);
@@ -321,7 +326,7 @@ const getProviderByLegacySlugCached = stableCache(async (slug: string): Promise<
   if (!sql) return null;
   try {
     const rows = await sql.unsafe(`select ${providerColumns} from providers where slug = $1 and publication_status = 'published' limit 1`, [slug]);
-    return rows[0] ? (await attachReportedCredentials([toProvider(rows[0] as unknown as ProviderRow)]))[0] : null;
+    return rows[0] ? toProvider(rows[0] as unknown as ProviderRow) : null;
   } catch (error) { console.error("Legacy provider lookup failed", error); throw error; }
 }, ["provider-by-legacy-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByLegacySlug = cache(getProviderByLegacySlugCached);
@@ -358,22 +363,44 @@ const getProviderByCanonicalPathCached = stableCache(async (organizationSlug: st
        where organization_slug = $1 and location_slug = $2 and publication_status = 'published' limit 1`,
       [organizationSlug, locationSlug],
     );
-    return rows[0] ? (await attachReportedCredentials([toProvider(rows[0] as unknown as ProviderRow)]))[0] : null;
+    return rows[0] ? toProvider(rows[0] as unknown as ProviderRow) : null;
   } catch (error) { console.error("Provider lookup failed", error); throw error; }
 }, ["provider-by-canonical-path-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProviderByCanonicalPath = cache(getProviderByCanonicalPathCached);
 
+/**
+ * Every published location of an organization. A single-location organization page shows its one listing in
+ * full, so that row has every column. When there are several locations, each location's own page reads its
+ * full row by path, and this list only feeds the organization page (listing cards, combined care, insurance and
+ * therapies, the website) and the "other locations" links, so the long fields (full description, photo list,
+ * amenities, specialties, insurance notes, licensing text, source link, price, duration, map position) are left
+ * out. Callers never read those fields from a multi-location list. The count is worked out once, not per row.
+ * The cache key is unchanged on purpose: entries cached before this change hold the full rows, which callers
+ * handle the same way, and a new key would read every organization from the database again.
+ */
 const getProvidersByOrganizationSlugCached = stableCache(async (organizationSlug: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
+  const full = (column: string) => `case when org.n = 1 then ${column} end as ${column}`;
   try {
     const rows = await sql.unsafe(
-      `select ${providerColumns} from providers
+      `with org as (
+         select count(*)::int as n from providers where organization_slug = $1 and publication_status = 'published'
+       )
+       select id, name, slug, organization_slug, location_slug,
+         case when org.n = 1 or length(description) <= 320 then description else left(description, 317) || '...' end as description,
+         address, city, state, postal_code, phone, website, categories, levels_of_care, insurance, ${full("license_summary")},
+         accreditation, last_verified_at, verification_status, is_sponsored, ${full("source_url")}, updated_at,
+         featured_image_url, ${full("image_urls")}, treatment_types, therapies, ${full("amenities")}, ${full("specialties")},
+         ${full("insurance_details")}, ${full("price_range")}, ${full("treatment_duration")}, source_rating_value,
+         source_rating_count, evidence_score, ${full("latitude")}, ${full("longitude")}, ${reportedCodesColumn},
+         org.n as organization_location_count
+       from providers, org
        where organization_slug = $1 and publication_status = 'published'
        order by ${orderBy.recommended}`,
       [organizationSlug],
     );
-    return attachReportedCredentials((rows as unknown as ProviderRow[]).map(toProvider));
+    return (rows as unknown as ProviderRow[]).map(toProvider);
   } catch (error) { console.error("Organization provider lookup failed", error); throw error; }
 }, ["providers-by-organization-slug-v3"], { revalidate: PROVIDER_DATA_CACHE_SECONDS, tags: ["providers"] });
 export const getProvidersByOrganizationSlug = cache(getProvidersByOrganizationSlugCached);
@@ -383,12 +410,14 @@ export const getProvidersByOrganizationSlug = cache(getProvidersByOrganizationSl
 // provider itself. Returns an empty list when nothing else is published.
 // The top listings in a city and in a state, cached once and shared by every provider page there. Fetching a
 // separate "nearby" list for each of 33,000+ pages read the same rows from the database again and again.
+// Both read only nearbyColumns. The cache keys are unchanged on purpose: older entries hold full listing rows,
+// which the nearby links read the same way, and a new key would read every city and state again.
 const getTopCityProvidersCached = stableCache(async (city: string, state: string): Promise<Provider[]> => {
   const sql = getDatabase();
   if (!sql) return [];
   try {
     const rows = await sql.unsafe(
-      `select ${listingColumns} from providers
+      `select ${nearbyColumns} from providers
        where publication_status = 'published' and state = $1 and city = $2
        order by ${orderBy.recommended} limit 7`,
       [state, city],
@@ -402,7 +431,7 @@ const getTopStateProvidersCached = stableCache(async (state: string): Promise<Pr
   if (!sql) return [];
   try {
     const rows = await sql.unsafe(
-      `select ${listingColumns} from providers
+      `select ${nearbyColumns} from providers
        where publication_status = 'published' and state = $1
        order by ${orderBy.recommended} limit 13`,
       [state],
